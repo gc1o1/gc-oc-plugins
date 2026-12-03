@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "notification": "minimal",
+  "compress": {
+    "nudgeFloor": 50000,
+    "nudgeCeiling": 150000
+  }
+}

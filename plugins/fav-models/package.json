@@ -1,0 +1,25 @@
+{
+  "name": "opencode-fav-models",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./tui": "./tui.js"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "node --check index.js && node --check control.js && node --check tui.js && node --check dialog.js && node --check ladder-editor.js && node --check rung.js && node --check catalog.js && node --check command.js && node --check draft.js && node --check picker.js && node --check ladder-store.js"
+  },
+  "peerDependencies": {
+    "@opentui/core": "*",
+    "@opentui/solid": "*",
+    "solid-js": "*"
+  },
+  "peerDependenciesMeta": {
+    "@opentui/core": { "optional": true },
+    "@opentui/solid": { "optional": true },
+    "solid-js": { "optional": true }
+  }
+}

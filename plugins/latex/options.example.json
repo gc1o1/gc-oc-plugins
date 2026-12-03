@@ -1,0 +1,13 @@
+{
+  "pdfCommand": "auto",
+  "pngCommand": "auto",
+  "markdownCommand": "none",
+  "pdfPasses": 2,
+  "dpi": 150,
+  "pagePreset": "a4",
+  "extraPreamble": "",
+  "livePdfPath": null,
+  "defaultFit": "text",
+  "defaultDark": true,
+  "timeoutMs": 30000
+}

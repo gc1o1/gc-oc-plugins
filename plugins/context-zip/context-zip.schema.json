@@ -1,0 +1,388 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "context-zip configuration",
+  "description": "Configuration for the context-zip OpenCode plugin (plugin-options/context-zip.json).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Master switch. When false the plugin does nothing."
+    },
+    "debug": {
+      "type": "boolean",
+      "default": false,
+      "description": "Write diagnostic logs under the context-zip log directory."
+    },
+    "debugNotifications": {
+      "type": "boolean",
+      "default": false,
+      "description": "Emit debugging notifications: the output guard stripping a tool call the model wrote as text, and similar internals. Off by default."
+    },
+    "scrubNarration": {
+      "type": "boolean",
+      "default": true,
+      "description": "Strip fold-status and checkpoint-decision narration sentences (e.g. 'Compressed … into a summary block — context is back near target.', 'Window is near the fold target … I'll continue.') from visible replies. Explanatory prose and code quotes keep their bytes; reasoning is never touched. On by default."
+    },
+    "notification": {
+      "type": "string",
+      "enum": ["off", "minimal", "detailed"],
+      "default": "detailed",
+      "description": "Verbosity of pruning/compression notifications."
+    },
+    "notificationType": {
+      "type": "string",
+      "enum": ["chat", "toast"],
+      "default": "chat",
+      "description": "Where notifications are shown: an ignored chat message or a toast."
+    },
+    "commands": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Register the /cz and /cz-compress commands."
+        },
+        "protectedTools": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["task", "subagent", "skill", "todowrite", "todoread", "compress", "context_retrieve", "batch", "plan_enter", "plan_exit", "write", "edit"],
+          "description": "Tools the manual sweep command must never prune (merged with the built-in defaults)."
+        }
+      }
+    },
+    "manual": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Default manual mode for new sessions: the summarizing compress tool runs only after an explicit trigger (/cz compress). Manual mode holds back just the fold — the lossless pruning passes may still run, see autoStrategies."
+        },
+        "autoStrategies": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keep the automatic pruning passes active in manual mode: dedupe duplicate tool outputs, scrub failed tool inputs, age out old outputs. They run alongside each compression and are lossless — everything removed is archived and stays retrievable — so manual mode still only holds back the summarizing fold. Set false to make a manual trigger fold exactly what it was asked to and touch nothing else."
+        }
+      }
+    },
+    "turnGuard": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Shield tool calls of the newest turns from every automatic pruning strategy."
+        },
+        "turns": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 4,
+          "description": "How many turns back the protection reaches."
+        }
+      }
+    },
+    "experimental": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subagents": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable context-zip inside subagent sessions and protect subagent transcripts."
+        }
+      }
+    },
+    "protectedPaths": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Glob patterns of file paths whose tool outputs are never pruned (merged across config layers)."
+    },
+    "compaction": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["off", "nuclear", "only"],
+          "default": "off",
+          "description": "The nuclear option: ask the host to compact the session when the window crosses compaction.threshold. off: never. nuclear: the normal compression flow plus auto-compaction. only: no compressions at all — the compress tool is withheld from the model and fold reminders are silenced."
+        },
+        "threshold": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 200000,
+          "description": "Provider-reported window size (tokens) that arms one automatic compaction. Only readings after the most recent compaction count. Fires after compaction.sustained consecutive readings over it; retried every 3 completed responses while the window stays over without a compaction landing."
+        },
+        "sustained": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "Consecutive completed responses above compaction.threshold before one automatic compaction fires (default 2). 1 fires on the first reading over the threshold; a dip below it resets the streak."
+        },
+        "delivery": {
+          "type": "string",
+          "enum": ["steer", "queue"],
+          "default": "steer",
+          "description": "How the compaction request is delivered. steer: into the running turn, interrupting an in-flight chain of tool calls (a stalled chain is re-prompted to continue). queue: after the current turn ends — never interrupts, but a runaway chain can reach the hard limit first."
+        },
+        "prune": {
+          "type": "boolean",
+          "default": true,
+          "description": "In \"only\" mode, keep the lossless pruning passes (dedupe, error scrub, superseded-read archiving, age-out) running with each request; everything they remove is archived and stays retrievable, and it lowers how often the lossy compaction fires. Off: the pipeline touches nothing and only compaction shrinks the window. Ignored in the other modes."
+        }
+      }
+    },
+    "compress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "permission": {
+          "type": "string",
+          "enum": ["allow", "ask", "deny"],
+          "default": "allow",
+          "description": "How the compress tool may run without an explicit approval."
+        },
+        "echoSummaries": {
+          "type": "boolean",
+          "default": false,
+          "description": "Include produced summary text in detailed compression notifications."
+        },
+        "nudgeCeiling": {
+          "oneOf": [
+            { "type": "number" },
+            { "type": "string", "pattern": "^\\d+(?:\\.\\d+)?%$" }
+          ],
+          "default": 150000,
+          "description": "Above this total window size (including summaries), give two urgent compression reminders, then periodic firm reminders. Not a guaranteed hard cap. Tokens or \"N%\" of the configured model context limit."
+        },
+        "nudgeFloor": {
+          "oneOf": [
+            { "type": "number" },
+            { "type": "string", "pattern": "^\\d+(?:\\.\\d+)?%$" }
+          ],
+          "default": 50000,
+          "description": "Lower threshold for periodic advisory reminders. Tokens or \"N%\" of the configured model context limit. Capacity warnings bypass this threshold."
+        },
+        "summaryMaxTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 4000,
+          "description": "Hard cap on one fully rendered stored summary, in tokens, including expanded block placeholders and verbatim protected text. 0 disables the cap. An over-cap entry is rejected before any block or archive change; split the range or leave protected material raw instead of discarding detail."
+        },
+        "nudgeCeilingByModel": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "number" },
+              { "type": "string", "pattern": "^\\d+(?:\\.\\d+)?%$" }
+            ]
+          },
+          "default": {},
+          "description": "Per-model nudgeCeiling overrides, keyed by exact \"providerID/modelID\"."
+        },
+        "nudgeFloorByModel": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "number" },
+              { "type": "string", "pattern": "^\\d+(?:\\.\\d+)?%$" }
+            ]
+          },
+          "default": {},
+          "description": "Per-model nudgeFloor overrides, keyed by exact \"providerID/modelID\"."
+        },
+        "shrinkFloor": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0,
+          "description": "Summaries must be at least this percent smaller than the content they replace (0 = any shrink)."
+        },
+        "minSpanTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1000,
+          "description": "Smallest span worth summarizing, in tokens. Lower to ~200 so small stretches also get folded."
+        },
+        "minFreeTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1000,
+          "description": "Minimum net tokens one compress call must free (replaced tokens minus the new summaries). 0 disables the floor. A call that frees less is rejected before any block or archive change; fold a larger span or combine it with more resolved history. Sessions smaller than twice this value are exempt."
+        },
+        "nudgeInterval": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 5,
+          "description": "Completed provider responses between periodic reminders, including tool continuations. The first two above-ceiling opportunities are immediate; model-capacity warnings always bypass backoff."
+        },
+        "trigger": {
+          "type": "string",
+          "enum": ["threshold", "economic"],
+          "default": "threshold",
+          "description": "What arms advisory reminders: \"threshold\" uses nudgeFloor; \"economic\" compares expected saving to cache-rewrite cost (needs model pricing; otherwise uses nudgeFloor). Ceiling pressure and model-capacity warnings apply in both modes."
+        },
+        "economicHorizon": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Future requests a compression's saving is counted over in economic mode. 0 = automatic: as many as the session has made so far, within 5..200."
+        },
+        "economicMargin": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1.5,
+          "description": "Economic mode compresses when expected saving >= margin x one-time cost. Above 1 favors keeping the cache."
+        },
+        "economicSummaryPercent": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 10,
+          "description": "Expected summary size, as a percent of the content it replaces, for economic estimates."
+        },
+        "cacheTtlMinutes": {
+          "type": "number",
+          "minimum": 0,
+          "default": 5,
+          "description": "Provider prompt-cache lifetime. After this long idle the cache is gone anyway, so economic mode treats compressing as free of cache cost. 0 = never assume expiry."
+        },
+        "protectedTools": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["task", "subagent", "todowrite", "todoread", "context_retrieve"],
+          "description": "Tools whose outputs are preserved verbatim inside summaries (merged with the built-in defaults)."
+        },
+        "keepProtectTags": {
+          "type": "boolean",
+          "default": false,
+          "description": "Copy <protect>…</protect> prompt content verbatim into summaries."
+        },
+        "keepUserMessages": {
+          "type": "boolean",
+          "default": false,
+          "description": "Never lose user text: ranges carry it verbatim, and single-message compression refuses user messages."
+        },
+        "supersessionHints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Steer superseded file reads to the front of compression guidance."
+        },
+        "dedupeNotices": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keep the first copy of a large pure-text notice and drop later byte-identical copies. Near-duplicates are never touched."
+        },
+        "dedupeNoticesMinChars": {
+          "type": "integer",
+          "default": 1024,
+          "description": "How long a pure-text notice must be before an exact duplicate of it is dropped."
+        },
+        "archiveSupersededReads": {
+          "type": "boolean",
+          "default": true,
+          "description": "Replace superseded file reads with stubs and keep the originals in the archive."
+        },
+        "archiveDryRun": {
+          "type": "boolean",
+          "default": false,
+          "description": "Dry-run mode: log candidates for retrievable omission without changing the request view."
+        }
+      }
+    },
+    "store": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "capChars": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 2000000,
+          "description": "Per-session archive size cap in characters; oldest items are dropped beyond it (their stubs stay)."
+        },
+        "minChars": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 2048,
+          "description": "Only tool outputs at least this large become retrievable stubs."
+        }
+      }
+    },
+    "strategies": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dedupe": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true,
+              "description": "Archive repeated tool calls with identical arguments, keeping the newest output live."
+            },
+            "protectedTools": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": [],
+              "description": "Extra tools this strategy must never touch (merged with the built-in defaults)."
+            }
+          }
+        },
+        "scrubErrors": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true,
+              "description": "Scrub the inputs of failed tool calls once they are a few turns old (outputs stay)."
+            },
+            "turns": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 4,
+              "description": "How old a failed call must be before its inputs are scrubbed."
+            },
+            "protectedTools": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": [],
+              "description": "Extra tools this strategy must never touch (merged with the built-in defaults)."
+            }
+          }
+        },
+        "ageOut": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true,
+              "description": "Archive and stub completed tool outputs once they age past `turns` turns, so raw tool traffic keeps shrinking without a fold or a manual sweep. Retrievable via context_retrieve."
+            },
+            "turns": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 8,
+              "description": "How old (in turns) a tool output must be before the age-out sweep archives it."
+            },
+            "protectedTools": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": [],
+              "description": "Extra tools this strategy must never touch (merged with the built-in defaults)."
+            }
+          }
+        }
+      }
+    }
+  }
+}

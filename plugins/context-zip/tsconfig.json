@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "jsx": "preserve",
+    "jsxImportSource": "solid-js",
+    "paths": {
+      "@opentui/*": ["../../../../../.config/opencode/node_modules/@opentui/*"],
+      "solid-js": ["../../../../../.config/opencode/node_modules/solid-js"],
+      "solid-js/*": ["../../../../../.config/opencode/node_modules/solid-js/*"]
+    }
+  },
+  "include": ["index.ts", "tui.tsx", "src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts"]
+}

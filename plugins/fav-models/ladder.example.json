@@ -1,0 +1,35 @@
+{
+  "//": "Template for ladder.json. Copy to your OpenCode config dir as fav-models/ladder.json (e.g. ~/.config/opencode/fav-models/ladder.json) and edit. `modelID` is the real model id sent to the provider; `variant` is the effort, if the model supports one; `note` is optional right-hand text that starts with input abilities (vision, pdf, ...) and then cost and intelligence. `label` is only for display. The file is read whenever the picker opens, so edits apply immediately.",
+  "version": 1,
+  "cursor": 0,
+  "entries": [
+    {
+      "label": "small-fast",
+      "providerID": "acme",
+      "modelID": "model-small-2026-01-01",
+      "variant": "low",
+      "note": "vision · cost $0.10 · IQ 25"
+    },
+    {
+      "label": "mid",
+      "providerID": "acme",
+      "modelID": "model-mid-2026-01-01",
+      "variant": "medium",
+      "note": "vision · pdf · cost $0.42 · IQ 41"
+    },
+    {
+      "label": "large",
+      "providerID": "acme",
+      "modelID": "model-large-2026-01-01",
+      "variant": "high",
+      "note": "vision · cost $1.20 · IQ 48"
+    },
+    {
+      "label": "large-deep",
+      "providerID": "acme",
+      "modelID": "model-large-2026-01-01",
+      "variant": "xhigh",
+      "note": "vision · pdf · cost $2.00 · IQ 50"
+    }
+  ]
+}

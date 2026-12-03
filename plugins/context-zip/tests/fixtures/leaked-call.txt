@@ -1,0 +1,1 @@
+<tool_call><function=compress><parameter=topic>Build paint-canvas visual channel</parameter><parameter=content>[{"startId": "@1@", "endId": "@33@", "summary": "Completed work summary."}]</parameter></function></tool_call>

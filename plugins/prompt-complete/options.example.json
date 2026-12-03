@@ -1,0 +1,7 @@
+{
+  "model": "provider/model-id",
+  "timeoutMs": 10000,
+  "maxChars": 4000,
+  "maxSuffix": 240,
+  "contextChars": 2000
+}

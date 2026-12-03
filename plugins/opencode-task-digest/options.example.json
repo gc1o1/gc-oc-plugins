@@ -1,0 +1,13 @@
+{
+  "digestEnabled": true,
+  "digestModel": "",
+  "digestEffort": "low",
+  "digestIncludeThoughts": false,
+  "digestDebounceMs": 900,
+  "digestCooldownMs": 1500,
+  "autoRefreshMs": 5000,
+  "digestMaxInputChars": 24000,
+  "digestMaxAttempts": 3,
+  "digestMaxCalls": 60,
+  "digestTimeoutMs": 60000
+}
