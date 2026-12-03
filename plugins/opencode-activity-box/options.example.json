@@ -1,0 +1,21 @@
+{
+  "model": "provider/model-id",
+  "glyphBackground": "time",
+  "glyphRamp": "black-red",
+  "glyphs": {
+    "shell": "$",
+    "thought": "*",
+    "todo": "#",
+    "failure": "!",
+    "running": "~"
+  },
+  "glyphColors": {
+    "question": { "fg": "red" },
+    "failure": { "fg": "red" },
+    "running": { "fg": "yellow" },
+    "reply": { "fg": "white" },
+    "request": { "fg": "orange" },
+    "shell": { "fg": "green" },
+    "edit": { "bg": "#2a1a3a" }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "opencode-toolcall-guard",
+  "version": "0.1.0",
+  "description": "Guards against degenerate tool-call loops: empty/missing arguments, duplicate calls, unchanged failing calls, and runaway rejection bursts.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}

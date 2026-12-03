@@ -1,0 +1,8 @@
+{
+  "maxDepth": 8,
+  "maxDirs": 2500,
+  "maxEntries": 30000,
+  "maxResults": 50,
+  "showHidden": false,
+  "skipDirSubstrings": ["cache"]
+}

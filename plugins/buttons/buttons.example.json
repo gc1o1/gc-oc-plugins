@@ -1,0 +1,21 @@
+{
+  "//": "Template for buttons.json. Copy to your OpenCode config dir as buttons.json (e.g. ~/.config/opencode/buttons.json) and edit. A button either runs a command (kind \"command\") or sends a prompt (kind \"prompt\").",
+  "version": 1,
+  "buttons": [
+    { "kind": "command", "slash": "sstats", "fallback": "sstats.open", "key": "f5" },
+    { "kind": "command", "slash": "tline", "fallback": "tline.open" },
+    { "label": "context-zip", "kind": "command", "slash": "cz", "fallback": "cz.panel" },
+    {
+      "label": "Summarize this session",
+      "kind": "prompt",
+      "text": "Summarize what we did in this session so far, in a few bullet points.",
+      "delivery": "queue"
+    },
+    {
+      "label": "Steer: keep going",
+      "kind": "prompt",
+      "text": "Continue with the next step.",
+      "delivery": "steer"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "model": "provider/model-id",
+  "variant": "",
+  "context": 2,
+  "taskCap": 60000,
+  "sessionCap": 60000
+}

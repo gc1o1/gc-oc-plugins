@@ -1,0 +1,7 @@
+{
+  "graceMs": 10000,
+  "pollMs": 3000,
+  "clientTtlMs": 180000,
+  "decision": "once",
+  "seedClients": []
+}

@@ -1,0 +1,20 @@
+{
+  "name": "opencode-canvas",
+  "version": "1.0.0",
+  "description": "Non-visual drawing canvas for agents: shapes, text, ASCII readback and PNG output.",
+  "type": "module",
+  "main": "./index.js",
+  "bin": { "canvas": "./cli.js" },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./tui": "./tui.js"
+  },
+  "peerDependencies": {
+    "@opentui/core": ">=0.5.8",
+    "@opentui/solid": ">=0.5.8",
+    "solid-js": ">=1.9.0"
+  }
+}

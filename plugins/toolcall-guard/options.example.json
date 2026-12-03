@@ -1,0 +1,10 @@
+{
+  "tools": [],
+  "dedupeWindowMs": 1500,
+  "streakFails": 3,
+  "streakTtlMs": 600000,
+  "tripwire": 8,
+  "tripwireWindowMs": 60000,
+  "interruptFactor": 2,
+  "steerAtTripwire": true
+}

@@ -1,0 +1,6 @@
+{
+  "model": "provider/model-id",
+  "descriptions": {
+    "example-server": "Example MCP server: what it provides and when the agent should use it."
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "opencode-task-digest",
+  "version": "0.1.0",
+  "description": "An LLM-generated task outline in a full-screen view for OpenCode V2",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./tui": "./tui.js"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "peerDependencies": {
+    "@opentui/core": ">=0.5.8",
+    "@opentui/solid": ">=0.5.8",
+    "solid-js": ">=1.9.0"
+  }
+}
