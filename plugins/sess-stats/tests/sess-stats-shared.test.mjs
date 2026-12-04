@@ -1357,7 +1357,7 @@ test("miniOptions: defaults are the old fixed behavior; junk degrades to them", 
   assert.equal(def.rowsPerPlot, 2)
   assert.equal(def.packing, 1)
   assert.equal(def.glyphs, "braille")
-  assert.equal(def.background, "hue")
+  assert.equal(def.background, "none")
   assert.equal(def.luma, 0.5)
   // Enum junk falls back to the default; string values coerce.
   assert.equal(miniOptions({ rowsPerPlot: 9 }).rowsPerPlot, 2)

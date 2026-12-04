@@ -308,7 +308,7 @@ test("settings menu: ordinary settings reset to their defaults", () => {
   let state = select(openPage("shared", options), options, "background")
   assert.equal(menuPage(state, options).rows.find((row) => row.opt?.id === "background").value, "grayscale")
   ;({ state, options } = key(state, "reset", options))
-  assert.equal(options.background, "hue")
+  assert.equal(options.background, "none")
   assert.equal(options.luma, 0.8, "other settings survive")
 
   state = select(openPage("shared", options), options, "luma")
