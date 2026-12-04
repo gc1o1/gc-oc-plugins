@@ -443,6 +443,28 @@ compresses resolved history into a summary block.") and fenced/inline code
 quotes keep their bytes, and reasoning is never touched. Set it to `false` to
 let reply text pass through unchanged.
 
+## Installation
+
+`context-zip` is a TypeScript plugin; OpenCode loads `index.ts` directly at
+runtime. You must populate its own `node_modules/` — this repo's mirror step
+skips `node_modules/`, and the server cannot load the plugin without it.
+
+```sh
+cd ~/.config/opencode/plugins/context-zip   # or wherever the plugin lives
+npm install              # jsonc-parser, @anthropic-ai/tokenizer, + peer deps
+npm run typecheck        # all imports must resolve (exit 0)
+npm test                 # 455 tests
+```
+
+After the first load attempt, the server's file watcher may re-trigger before
+`node_modules/` exists; if the server log shows
+`failed to load plugin ... Cannot find package 'jsonc-parser'`, reload the
+OpenCode server (or wait for the next successful reconciliation).
+
+Required peer dependencies (`@opentui/core`, `@opentui/solid`, `solid-js`)
+are declared optional in `package.json` because the host normally supplies
+them at runtime; `npm install` above pulls them in for `tsc`/`tsx` resolution.
+
 ## Development
 
 TypeScript is loaded directly by OpenCode — no build step.

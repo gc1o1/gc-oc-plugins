@@ -311,7 +311,7 @@ export const MINI_OPTIONS = [
   { id: "costDisplay", scope: "both", group: "layout", label: "subagent cost", kind: "enum", values: ["combined", "separate", "hidden"], labels: ["added to cost plot", "separate plot", "not in charts"], def: "combined" },
   { id: "fold", scope: "both", group: "history", label: "fold rule", kind: "enum", values: ["smart", "mean", "last"], labels: ["peak (rates mean)", "mean", "last"], def: "smart" },
   { id: "sharpen", scope: "both", group: "scale", label: "mid-range lift", kind: "range", min: 0.5, max: 1, step: 0.05, def: 0.8 },
-  { id: "background", scope: "both", group: "color", label: "cell background", kind: "enum", values: ["hue", "gray", "none"], labels: ["hue ramp", "grayscale", "none"], def: "hue" },
+  { id: "background", scope: "both", group: "color", label: "cell background", kind: "enum", values: ["hue", "gray", "none"], labels: ["hue ramp", "grayscale", "none"], def: "none" },
   { id: "ramp", scope: "both", group: "color", label: "hue ramp", kind: "enum", values: ["coldhot", "magenta", "perplot", "single"], labels: ["blue\u2192green\u2192red", "blue\u2192magenta\u2192red", "hue per plot", "single hue"], def: "coldhot" },
   { id: "brightness", scope: "both", group: "color", label: "shade brightness", kind: "enum", values: ["constant", "rising"], labels: ["constant (hue only)", "rising with value"], def: "constant" },
   { id: "luma", scope: "both", group: "color", label: "brightness level", kind: "range", min: 0.15, max: 0.8, step: 0.05, def: 0.5 },
