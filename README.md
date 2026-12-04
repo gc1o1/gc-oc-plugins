@@ -46,7 +46,7 @@ loaded as directories: `package.json`'s `main` is the server half and its
 `./tui` export the TUI half.
 
 `context-zip` is TypeScript and needs its dependencies installed in the
-plugin directory (`npm install` inside the directory; see
+plugin directory (`npm install --omit=dev` inside the directory; see
 `plugins/context-zip/README.md` for full steps); the rest are plain ESM with
 no runtime dependencies beyond `@opentui/*` and `solid-js` supplied by the
 host.

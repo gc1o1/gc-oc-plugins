@@ -5,6 +5,20 @@ result in a full-screen TUI reader, and can mirror one PDF to a fixed path for
 an external viewer. It has no npm dependencies and imports no other plugin;
 rendering uses external TeX and PDF tools (see Requirements).
 
+## Installation
+
+From the repository root, run `./install.sh latex` on Linux or in Git Bash
+on Windows. The installer copies the plugin to `~/.config/opencode/plugins/latex`
+and leaves existing files and the separate user options file untouched. It does
+not update an already installed plugin: to install a newer version, close
+OpenCode and move the existing `latex` plugin directory aside before rerunning
+the installer. Do not move or remove `plugin-options/latex.json` if you want to
+keep your settings.
+
+The default configuration uses `auto` for both commands. Install the external
+tools below and ensure they are on OpenCode's `PATH`, then restart OpenCode and
+run `/latex` in a session with an assistant reply. No options file is required.
+
 ## Requirements
 
 The plugin has no npm dependencies, but rendering needs external programs on
@@ -16,7 +30,8 @@ The plugin has no npm dependencies, but rendering needs external programs on
 - **PDF rasterizer** — one of `pdftoppm` (Poppler), `mutool` (MuPDF), `gs`
   (Ghostscript), or `magick` (ImageMagick 7). Needed for the page-image
   viewer; set `pngCommand` to `"none"` to keep only the PDF.
-- **LaTeX packages** — generated documents need `array` and `longtable`;
+- **LaTeX packages** — generated documents need `array`, `longtable` and
+  `geometry` (for the default page preset);
   `booktabs` is used when installed.
 
 Example installs:
@@ -24,13 +39,17 @@ Example installs:
 | Platform | TeX engine | Rasterizer |
 | --- | --- | --- |
 | Debian/Ubuntu | `sudo apt install texlive-latex-base texlive-latex-recommended` | `sudo apt install poppler-utils` |
-| Fedora | `sudo dnf install texlive-scheme-basic` | `sudo dnf install poppler-utils` |
+| Fedora | `sudo dnf install texlive-scheme-basic texlive-geometry texlive-tools` | `sudo dnf install poppler-utils` |
 | macOS (Homebrew) | `brew install --cask mactex-no-gui`, or `brew install tectonic` | `brew install poppler` |
 | Windows | MiKTeX or TeX Live | Poppler, Ghostscript, or MuPDF |
 
-`tectonic` downloads the TeX packages it needs on first use. If a tool is not
-on `PATH`, set `pdfCommand` or `pngCommand` to its absolute path or an argv
-array (see Configuration).
+On Windows, make the TeX and rasterizer executable directories available on
+`PATH` before starting OpenCode. For MiKTeX, install `geometry` (and any other
+missing packages) with MiKTeX Console or `miktex packages install geometry`.
+MiKTeX's interactive package installer can fail when a compilation runs without
+a usable GUI. `tectonic` downloads the TeX packages it needs on first use.
+If a tool is not on `PATH`, use its absolute executable path as the first item
+of a complete argv command (see Configuration).
 
 ## Tools
 
@@ -145,7 +164,7 @@ elsewhere can be linked into place.
 | `pdfCommand` | `"auto"` | `"auto"`, `"none"`, a trusted shell string, or an argv array. Auto tries `pdflatex`, `xelatex`, `lualatex`, `tectonic`, `latexmk` in that order. |
 | `pngCommand` | `"auto"` | Same forms. Auto tries `pdftoppm`, `mutool`, `gs`, `magick`. `"none"` keeps the PDF but renders no page images. |
 | `markdownCommand` | `"none"` | Reserved for a future external Markdown preprocessor; currently unused. |
-| `pdfPasses` | `2` | Compiler passes for ordinary TeX engines. `latexmk` and `tectonic` always run once. |
+| `pdfPasses` | `2` | Compiler passes; auto-detected `latexmk` and `tectonic` always run once. Set to `1` for a custom Tectonic command. |
 | `dpi` | `150` | Page raster resolution. |
 | `pagePreset` | `"a4"` | `a4`, `letter` or `legal` for generated documents. Raw TeX with its own `\documentclass` keeps its own page setup. |
 | `extraPreamble` | `""` | Raw TeX inserted before `\begin{document}` in generated documents. |
@@ -161,6 +180,22 @@ guess. Detection does not verify a tool's optional dependencies.
 ### Commands and placeholders
 
 Argv commands run without a shell and support literal placeholder substitution:
+
+For example, to select Tectonic explicitly on either Windows or Linux, put the
+following in the user options file:
+
+```json
+{
+  "pdfCommand": ["tectonic", "--keep-logs", "--outdir", "{outdir}", "{tex}"],
+  "pdfPasses": 1
+}
+```
+
+Replace `tectonic` with an absolute path if it is not on `PATH` (use escaped
+backslashes or forward slashes in JSON on Windows). A bare string such as
+`"pdfCommand": "tectonic"` is a shell command and receives no automatic
+arguments; it cannot compile a document by itself. Auto-detection supplies the
+correct arguments when `pdfCommand` is `"auto"`.
 
 | Placeholder | Environment variable | Value |
 | --- | --- | --- |
