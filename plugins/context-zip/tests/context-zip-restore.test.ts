@@ -311,8 +311,10 @@ test("file export writes a private managed file, returns path/size and leaves bl
   assert.ok(path.resolve(file).startsWith(path.resolve(exportRoot()) + path.sep))
   assert.equal(path.dirname(path.resolve(file)), path.resolve(exportRoot()))
   const stat = fs.statSync(file)
-  assert.equal(stat.mode & 0o777, 0o600)
-  assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700)
+  if (process.platform !== "win32") {
+    assert.equal(stat.mode & 0o777, 0o600)
+    assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700)
+  }
   const content = fs.readFileSync(file, "utf8")
   assert.match(content, /## Block @b1@/)
   assert.match(content, /### Rendered summary/)
