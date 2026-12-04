@@ -32,6 +32,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { Plugin } from "@opencode/plugin/tui"
 import { jsx } from "@opentui/solid/jsx-runtime"
+import { useTerminalDimensions } from "@opentui/solid"
 import { Show, For, Switch, Match, createMemo, createSignal } from "solid-js"
 import {
   DEFAULT_TIMEOUT_MS,
@@ -141,20 +142,6 @@ export default Plugin.define({
         hideOff: false,
       },
     })
-
-    // useTerminalDimensions lives in one of the OpenTUI runtime modules; both
-    // are importable from plugin code. Resolve it best effort for the wide-
-    // terminal gate on the home overlay.
-    let useTerminalDimensions = null
-    for (const spec of ["@opentui/solid", "@opentui/core"]) {
-      try {
-        const mod = await import(spec)
-        if (typeof mod.useTerminalDimensions === "function") {
-          useTerminalDimensions = mod.useTerminalDimensions
-          break
-        }
-      } catch {}
-    }
 
     function dbg(msg, extra) {
       // V1 wrote to the app log via api.client.app.log. V2 has no log-write
@@ -2213,7 +2200,7 @@ export default Plugin.define({
         ],
       }))
 
-      const dims = useTerminalDimensions ? useTerminalDimensions() : () => ({ width: Infinity })
+      const dims = useTerminalDimensions()
       return h(
         Show,
         {

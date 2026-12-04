@@ -7,6 +7,7 @@
 import { readFile } from "node:fs/promises";
 import { Plugin } from "@opencode/plugin/tui";
 import { jsx } from "@opentui/solid/jsx-runtime";
+import { useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { fittedBlockRows } from "./src/blocks.js";
 import { buildDocument, formatBuildFailure } from "./src/build.js";
@@ -46,14 +47,6 @@ export default Plugin.define({
     const cleanups = [];
     const initial = resolveOptions(context.options ?? {}).options;
 
-    let useTerminalDimensions = null;
-    for (const spec of ["@opentui/solid", "@opentui/core"]) {
-      try {
-        const mod = await import(spec);
-        if (typeof mod.useTerminalDimensions === "function") { useTerminalDimensions = mod.useTerminalDimensions; break; }
-      } catch {}
-    }
-
     const [open, setOpen] = createSignal(false);
     const [record, setRecord] = createSignal(null);
     const [pageIndex, setPageIndex] = createSignal(0);
@@ -76,7 +69,7 @@ export default Plugin.define({
     let loadedPage = -1;
     let activeLoad = null;
     const zoom = () => ZOOM_LEVELS[zoomIndex()] ?? 1;
-    const dims = typeof useTerminalDimensions === "function" ? useTerminalDimensions() : null;
+    let dims = null;
     const terminal = () => {
       const d = typeof dims === "function" ? safe(() => dims()) : dims;
       const w = Number(safe(() => d?.width)) || Number(safe(() => context.renderer?.width)) || 80;
@@ -354,6 +347,9 @@ export default Plugin.define({
     };
 
     const PagePanel = (props) => {
+      const panelDimensions = useTerminalDimensions();
+      dims = panelDimensions;
+      onCleanup(() => { if (dims === panelDimensions) dims = null; });
       const theme = () => context.theme;
       const muted = () => theme()?.text?.muted ?? theme()?.text?.base ?? "#888888";
       const base = () => theme()?.text?.base ?? "#ffffff";

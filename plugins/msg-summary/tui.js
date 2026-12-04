@@ -60,6 +60,7 @@ import { dirname, join } from "node:path"
 import { SyntaxStyle } from "@opentui/core"
 import { Plugin } from "@opencode/plugin/tui"
 import { jsx } from "@opentui/solid/jsx-runtime"
+import { useTerminalDimensions } from "@opentui/solid"
 import { Show, createSignal, onCleanup } from "solid-js"
 import {
   MsgSummaryRpc,
@@ -579,17 +580,6 @@ export default Plugin.define({
 
     const cleanups = []
 
-    // useTerminalDimensions lives in one of the OpenTUI runtime modules;
-    // the export exists in different builds, so try both.
-    let useTerminalDimensions = null
-    for (const spec of ["@opentui/solid", "@opentui/core"]) {
-      const mod = await import(spec).catch(() => null)
-      if (mod && typeof mod.useTerminalDimensions === "function") {
-        useTerminalDimensions = mod.useTerminalDimensions
-        break
-      }
-    }
-
     // Markdown syntax style for the summary body (MarkdownRenderable
     // requires one).  hostSyntaxScopes() mirrors the host TUI's
     // currentSyntax builder (OpenCode 2.0.24 internal pM, extracted from
@@ -770,7 +760,7 @@ export default Plugin.define({
 
       const SummaryView = () => {
         // Terminal dimensions signal — needs a Solid reactive context.
-        if (useTerminalDimensions) dims = useTerminalDimensions()
+        dims = useTerminalDimensions()
         // Keymap layers register from a mounted component — and die with it,
         // so these binds only exist while the dialog is up.
         // One keystroke per verbosity level: 1 brief, 2 medium, 3 longer.
