@@ -201,3 +201,18 @@ setup stages ran.
 Logs use `os.tmpdir()/opencode`, matching `opencode debug paths tmp`. This honors
 `TMPDIR` and otherwise uses the platform's default temporary directory; the
 directory is created as needed. No launcher is required.
+
+## Example Configuration
+
+The plugin ships with a template `buttons.example.json` that contains a minimal, documented set of buttons. To get started:
+
+1. Copy `buttons.example.json` to your configuration directory as `buttons.json` (e.g., `~/.config/opencode/plugin-options/buttons.json`). This creates the initial button set.
+
+2. Edit `buttons.json` to add, remove, or change buttons.
+   - To modify an existing button, edit its fields (`kind`, `label`, `slash`, `fallback`, `text`, `delivery`, `key`, etc.).
+   - To add a new button, append an object to the `buttons` array following the schema described in the Configuration section.
+   - To remove a button, delete its object from the array.
+
+3. Save the file; the plugin will automatically reload the updated button table. You can also open the button manager (`/buttons`) to edit buttons via the UI.
+
+The example includes a prompt button (`?` — "Remind me in 2-3 lines what we have been doing here. Intention and progress.") and a gear button (`⚙` — opens the button manager), demonstrating both prompt and command kinds.
