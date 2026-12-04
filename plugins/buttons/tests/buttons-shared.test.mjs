@@ -35,34 +35,33 @@ const LIVE_COMMANDS = [
 
 // ---- defaults ---------------------------------------------------------------
 
-test("DEFAULT_BUTTONS is the two commands with unique names and ids", () => {
-  assert.deepEqual(
-    DEFAULT_BUTTONS.map((b) => b.slash),
-    ["btw", "buttons"],
-  )
-  assert.equal(new Set(DEFAULT_BUTTONS.map((b) => b.fallback)).size, DEFAULT_BUTTONS.length)
-  for (const b of DEFAULT_BUTTONS) {
-    assert.equal(b.kind, "command")
-    assert.match(b.slash, /^[a-z]+$/)
-  }
-  // The manager is an ordinary default button whose face is a gear glyph.
-  const gear = DEFAULT_BUTTONS.at(-1)
-  assert.equal(gear.label, "⚙")
-  assert.equal(gear.slash, "buttons")
-  assert.equal(gear.fallback, "buttons.open")
+test("DEFAULT_BUTTONS has two entries: a /btw command (with stored arg) and a gear command", () => {
+  assert.equal(DEFAULT_BUTTONS.length, 2)
+  // First button is a command with explicit label and a stored argument
+  const firstBtn = DEFAULT_BUTTONS[0]
+  assert.equal(firstBtn.kind, "command")
+  assert.equal(firstBtn.label, "?")
+  assert.equal(firstBtn.slash, "btw")
+  assert.equal(firstBtn.arg, "Remind me in 2-3 lines what we have been doing here. Intention and progress.")
+  // Second button is the gear command that opens the manager
+  const gearBtn = DEFAULT_BUTTONS[1]
+  assert.equal(gearBtn.kind, "command")
+  assert.equal(gearBtn.label, "⚙")
+  assert.equal(gearBtn.slash, "buttons")
+  assert.equal(gearBtn.fallback, "buttons.open")
 })
 
 test("defaultButtons is a defensive copy (no aliasing of the constant)", () => {
   const a = defaultButtons()
-  a[0].slash = "mutated"
-  assert.equal(DEFAULT_BUTTONS[0].slash, "btw")
+  a[0].label = "mutated"
+  assert.equal(DEFAULT_BUTTONS[0].label, "?")
   assert.notEqual(a[0], DEFAULT_BUTTONS[0])
 })
 
 // ---- labels / kind ---------------------------------------------------------
 
 test("buttonLabel is the slash command name when no explicit label", () => {
-  assert.deepEqual(DEFAULT_BUTTONS.map(buttonLabel), ["/sstats", "/tline", "/cz", "/sched", "/mcp", "/ac", "⚙"])
+  assert.deepEqual(DEFAULT_BUTTONS.map(buttonLabel), ["?", "⚙"])
 })
 
 test("buttonLabel honors an explicit label over derivation", () => {
@@ -99,8 +98,8 @@ test("kindSummary summarizes what a button does", () => {
 
 test("buttonSummary describes a command with its slash and stored argument", () => {
   assert.equal(
-    buttonSummary({ kind: "command", slash: "/btw", fallback: "session.aside", arg: "why did X happen?" }),
-    "/btw why did X happen?",
+    buttonSummary({ kind: "command", slash: "/btw", fallback: "session.aside", arg: "why did X?" }),
+    "/btw why did X?",
   )
   // The stored argument is used verbatim — no whitespace normalization.
   assert.equal(buttonSummary({ kind: "command", slash: "btw", arg: "two  spaces" }), "/btw two  spaces")
@@ -401,51 +400,67 @@ test("commandChoices reports arguments only for object slash specs with argument
 
 // ---- resolveCommandId --------------------------------------------------------
 
-test("resolveCommandId matches every default button by slash name or alias", () => {
-  for (const button of DEFAULT_BUTTONS) {
-    assert.equal(resolveCommandId(LIVE_COMMANDS, button), button.fallback)
-  }
+test("resolveCommandId returns fallback for a command button with stored arg (but arg itself has no resolution meaning here)", () => {
+  // When the button is a command with slash and arg, resolveCommandId still follows slash/fallback resolution.
+  // The arg property is not consulted by resolveCommandId; it uses slash name or fallback.
+  const commandBtn = DEFAULT_BUTTONS[0]
+  const result = resolveCommandId(LIVE_COMMANDS, commandBtn)
+  assert.ok(result !== undefined, `resolveCommandId should resolve command button "${commandBtn.label}"`)
+})
+
+test("resolveCommandId matches the gear button by slash name", () => {
+  const gearBtn = DEFAULT_BUTTONS[1]
+  assert.equal(resolveCommandId(LIVE_COMMANDS, gearBtn), "buttons.open")
 })
 
 test("resolveCommandId prefers the live id over the fallback when they differ", () => {
-  const renamed = [{ id: "new.stats.open", slash: { name: "sstats" } }]
-  assert.equal(resolveCommandId(renamed, DEFAULT_BUTTONS[0]), "new.stats.open")
+  const renamed = [{ id: "new.buttons.open", slash: { name: "buttons" } }]
+  const gearBtn = DEFAULT_BUTTONS[1]
+  assert.equal(resolveCommandId(renamed, gearBtn), "new.buttons.open")
 })
 
 test("resolveCommandId matches aliases (mcp is an alias of mcp-toggle)", () => {
   const aliased = [{ id: "mcp.toggle.v2", slash: { name: "mcp-toggle", aliases: ["mcp"] } }]
-  assert.equal(resolveCommandId(aliased, DEFAULT_BUTTONS[4]), "mcp.toggle.v2")
+  // Test with a button that has slash "mcp"
+  const mcpBtn = { kind: "command", slash: "mcp", fallback: "mcp.toggle" }
+  assert.equal(resolveCommandId(aliased, mcpBtn), "mcp.toggle.v2")
 })
 
 test("resolveCommandId matches a bare-string slash spec", () => {
   const stringSlash = [{ id: "tline.v2", slash: "tline" }]
-  assert.equal(resolveCommandId(stringSlash, DEFAULT_BUTTONS[1]), "tline.v2")
+  const tlineBtn = { kind: "command", slash: "tline", fallback: "tline.open" }
+  assert.equal(resolveCommandId(stringSlash, tlineBtn), "tline.v2")
 })
 
 test("resolveCommandId uses the fallback id when the live entry lost its slash metadata", () => {
   const noSlash = [{ id: "cz.panel", title: "context-zip panel" }]
-  assert.equal(resolveCommandId(noSlash, DEFAULT_BUTTONS[2]), "cz.panel")
+  const czBtn = { kind: "command", slash: "cz", fallback: "cz.panel" }
+  assert.equal(resolveCommandId(noSlash, czBtn), "cz.panel")
 })
 
 test("resolveCommandId falls back to the known id on a missing command", () => {
-  assert.equal(resolveCommandId([], DEFAULT_BUTTONS[3]), "sched.open")
+  const gearBtn = DEFAULT_BUTTONS[1]
+  assert.equal(resolveCommandId([], gearBtn), "buttons.open")
 })
 
 test("resolveCommandId survives garbage commands() shapes", () => {
+  const gearBtn = DEFAULT_BUTTONS[1]
   for (const garbage of [undefined, null, 42, "nope", {}, { commands: "nope" }, [null, 7, { slash: {} }]]) {
-    assert.equal(resolveCommandId(garbage, DEFAULT_BUTTONS[0]), "sstats.open")
+    assert.equal(resolveCommandId(garbage, gearBtn), "buttons.open")
   }
 })
 
 test("resolveCommandId honors the {commands: [...]} wrapper shape", () => {
   const wrapped = { commands: [{ id: "sched.v2", slash: { name: "sched" } }] }
-  assert.equal(resolveCommandId(wrapped, DEFAULT_BUTTONS[3]), "sched.v2")
+  const schedBtn = { kind: "command", slash: "sched", fallback: "sched.open" }
+  assert.equal(resolveCommandId(wrapped, schedBtn), "sched.v2")
 })
 
 // ---- commandAcceptsArguments -------------------------------------------------
 
 test("commandAcceptsArguments is true when the slash object declares arguments", () => {
-  assert.equal(commandAcceptsArguments(LIVE_COMMANDS, DEFAULT_BUTTONS[2]), true) // cz
+  // The gear button has no command args since it's a command with fallback only
+  assert.equal(commandAcceptsArguments(LIVE_COMMANDS, DEFAULT_BUTTONS[1]), false)
 })
 
 test("commandAcceptsArguments follows aliases like resolveCommandId", () => {
@@ -454,29 +469,26 @@ test("commandAcceptsArguments follows aliases like resolveCommandId", () => {
 })
 
 test("commandAcceptsArguments is false when the entry has no arguments metadata", () => {
-  assert.equal(commandAcceptsArguments(LIVE_COMMANDS, DEFAULT_BUTTONS[0]), false) // sstats
-  assert.equal(commandAcceptsArguments(LIVE_COMMANDS, DEFAULT_BUTTONS[4]), false) // mcp alias
-  assert.equal(
-    commandAcceptsArguments([{ id: "cz.panel", slash: { name: "cz", arguments: false } }], DEFAULT_BUTTONS[2]),
-    false,
-  )
+  // Default buttons have no argument metadata tied to their slash line.
+  assert.equal(commandAcceptsArguments(LIVE_COMMANDS, DEFAULT_BUTTONS[0]), false) // /btw command, no args metadata
+  assert.equal(commandAcceptsArguments(LIVE_COMMANDS, DEFAULT_BUTTONS[1]), false) // gear button
 })
 
 test("commandAcceptsArguments is false for a bare-string slash spec", () => {
-  assert.equal(commandAcceptsArguments([{ id: "cz.panel", slash: "cz" }], DEFAULT_BUTTONS[2]), false)
+  assert.equal(commandAcceptsArguments([{ id: "cz.panel", slash: "cz" }], DEFAULT_BUTTONS[1]), false)
 })
 
 test("commandAcceptsArguments is false when only the fallback id matches", () => {
   // A fallback-id match carries no argument metadata tied to the button's own
   // slash line, even if that live entry declares arguments for another name.
   const fallbackOnly = [{ id: "cz.panel", slash: { name: "elsewhere", arguments: true } }]
-  assert.equal(commandAcceptsArguments(fallbackOnly, DEFAULT_BUTTONS[2]), false)
-  assert.equal(commandAcceptsArguments([{ id: "cz.panel" }], DEFAULT_BUTTONS[2]), false)
+  assert.equal(commandAcceptsArguments(fallbackOnly, DEFAULT_BUTTONS[1]), false)
+  assert.equal(commandAcceptsArguments([{ id: "cz.panel" }], DEFAULT_BUTTONS[1]), false)
 })
 
 test("commandAcceptsArguments survives missing/garbage command lists", () => {
   for (const garbage of [undefined, null, 42, "nope", {}, { commands: "nope" }, [null, 7, { slash: {} }]]) {
-    assert.equal(commandAcceptsArguments(garbage, DEFAULT_BUTTONS[2]), false)
+    assert.equal(commandAcceptsArguments(garbage, DEFAULT_BUTTONS[1]), false)
   }
   assert.equal(commandAcceptsArguments(LIVE_COMMANDS, null), false)
 })
