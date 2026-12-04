@@ -554,15 +554,39 @@ export default Plugin.define({
       return built
     }
 
+    // Off-the-shelf fallback: resolve the session's currently selected model
+    // when no explicit digestModel is configured and no server default exists.
+    const sessionModelRef = async () => {
+      const sessionID = activeSession?.() ?? null
+      if (!sessionID) return ""
+      try {
+        // Prefer reactive cache, fall back to RPC if needed
+        const session = context.data.session.get?.(sessionID) ??
+          await context.client.session.get?.({ sessionID })
+        const modelField = session?.data?.model ?? session?.model ?? session
+        if (!modelField) return ""
+        const parsed = parseModelReference(modelField)
+        if (!parsed) return ""
+        return `${parsed.providerID}/${parsed.modelID}${parsed.effort ? ":" + parsed.effort : ""}`
+      } catch {
+        return ""
+      }
+    }
+
     const runDigestCompletion = async (request: any) => {
       const pc = await providerConfig()
       // The default model may carry a high reasoning effort meant for
       // interactive work. The digest only summarizes, so it asks for its own
       // effort instead. A pinned digestModel keeps the effort in its own
       // reference; an empty digestEffort keeps the model's own setting.
-      const fallbackRef = options.digestEffort && pc?.smallModel?.effort && pc?.smallModelRef
+      let fallbackRef = options.digestEffort && pc?.smallModel?.effort && pc?.smallModelRef
         ? `${pc.smallModelRef}:${options.digestEffort}`
         : ""
+      // If neither explicit digestModel nor server default with effort is set,
+      // fall back to the session's current model.
+      if (!options.digestModel && !fallbackRef) {
+        fallbackRef = await sessionModelRef()
+      }
       const job = await (runTextJob as any)({
         pc,
         ref: options.digestModel,
