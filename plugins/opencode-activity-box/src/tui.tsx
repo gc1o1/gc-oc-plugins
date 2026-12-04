@@ -2172,16 +2172,23 @@ export default Plugin.define({
     let pcCache = null
     const providerConfig = async () => {
       if (pcCache) return pcCache
-      const location = context.location ?? context.data.location.default()
+      const location = context.location ?? context.data?.location?.default?.()
       const unwrap = (r) => (r && typeof r === "object" && "data" in r ? r.data : r)
       const asArray = (x) => (Array.isArray(x) ? x : Array.isArray(x?.data) ? x.data : x ? [x] : [])
+      const withTimeout = (promise, ms, label) => {
+        let timer
+        return Promise.race([
+          Promise.resolve(promise),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} timed out`)), ms) }),
+        ]).finally(() => clearTimeout(timer))
+      }
       const attempt = async (paths) => {
         for (const path of paths) {
           try {
             let fn = context.client
             for (const key of path) fn = fn?.[key]
             if (typeof fn !== "function") continue
-            return unwrap(await fn.call(context.client, { location }))
+            return unwrap(await withTimeout(fn.call(context.client, { location }), 5000, path.join(".")))
           } catch (error) {
             dbg("catalog-call", {
               path: path.join("."),
@@ -2206,6 +2213,68 @@ export default Plugin.define({
       return pcCache
     }
 
+    // Resolve model jobs through the plugin's own direct client first.
+    // Pull the assistant text out of any documented generation envelope.
+    const readJobText = (value) => {
+      if (typeof value === "string") return value
+      const data = value?.data ?? value
+      if (typeof data === "string") return data
+      if (typeof data?.text === "string") return data.text
+      if (data && typeof data.data?.text === "string") return data.data.text
+      const parts = Array.isArray(data?.parts) ? data.parts : Array.isArray(data?.data?.parts) ? data.data.parts : null
+      if (parts) {
+        const text = parts
+          .filter((p) => p && (p.type === "text" || typeof p.text === "string"))
+          .map((p) => (typeof p.text === "string" ? p.text : ""))
+          .join("")
+        if (text) return text
+      }
+      return ""
+    }
+    const hostGenerateText = () => {
+      const experimental = context.client?.experimental?.generate?.text
+      if (typeof experimental === "function") return experimental.bind(context.client.experimental.generate)
+      const direct = context.client?.generate?.text
+      if (typeof direct === "function") return direct.bind(context.client.generate)
+      return null
+    }
+    // Route through the host's stateless generation gateway. This is the same
+    // path the TUI's own "generate text" uses, so it honours OpenCode's
+    // provider auth AND free-model entitlement (a direct provider call 429s
+    // with FreeUsageLimitError). With no pin the gateway uses the server's
+    // default model; with a pin it uses that model ref.
+    const textJob = async (pin, messages) => {
+      const prompt = messages.map((message) => message.content).join("\n\n")
+      const ref = pin ? parseModelReference(pin) : null
+      const model = ref
+        ? { providerID: ref.providerID, id: ref.modelID, ...(ref.effort ? { variant: ref.effort } : {}) }
+        : undefined
+      const generate = hostGenerateText()
+      if (generate) {
+        const controller = new AbortController()
+        let timer
+        const deadline = new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            try { controller.abort() } catch {}
+            reject(new Error("Model request timed out"))
+          }, 60000)
+        })
+        try {
+          const result = await Promise.race([
+            generate({ prompt, model }, { signal: controller.signal }),
+            deadline,
+          ])
+          return { text: readJobText(result), source: "gateway" }
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+      // Older hosts without the gateway: fall back to the plugin's own direct
+      // provider client. Free models will 429 here, but paid providers work.
+      const pc = await providerConfig()
+      return runTextJob({ pc, ref: pin || "", messages, maxTokens: undefined, timeoutMs: 60000 })
+    }
+
     // Beautify one shell command through the aux small model (at most once
     // per item). Failures degrade to the raw view with a yellow note row.
     const requestBeautify = async (item) => {
@@ -2226,17 +2295,7 @@ export default Plugin.define({
       })
       dbg("beautify-start", { id, chars: raw.length, pin: pin || null })
       try {
-        const pc = await providerConfig()
-        // maxTokens undefined omits the output cap on purpose: a reasoning
-        // model spends a capped budget on hidden thinking and the reply ends
-        // up empty ("no model output").
-        const job = await runTextJob({
-          pc,
-          ref: pin,
-          messages: beautifyRequest(raw),
-          maxTokens: undefined,
-          timeoutMs: 60000,
-        })
+        const job = await textJob(pin, beautifyRequest(raw))
         const text = stripCodeFences(job?.text ?? "")
         // A prose reply (a clarifying question) is a failed beautify: it must
         // degrade to the raw view, never be shown as a "command".
@@ -2305,16 +2364,7 @@ export default Plugin.define({
       })
       dbg("gist-start", { id, stateKey, chars: raw.length, pin: pin || null })
       try {
-        const pc = await providerConfig()
-        // Same shape as requestBeautify: no output cap (a reasoning model
-        // spends a capped budget on hidden thinking and replies empty).
-        const job = await runTextJob({
-          pc,
-          ref: pin,
-          messages: gistRequest(raw),
-          maxTokens: undefined,
-          timeoutMs: 60000,
-        })
+        const job = await textJob(pin, gistRequest(raw))
         const text = String(job?.text ?? "").trim()
         if (text) {
           setBeautify((m) => ({ ...m, [stateKey]: { attempted: true, pending: false, key: id, text } }))
@@ -2377,16 +2427,7 @@ export default Plugin.define({
       })
       dbg("summary-start", { id, key, level: keyLevel, chars: text.length, pin: pin || null })
       try {
-        const pc = await providerConfig()
-        // Same shape as beautify/gist: no output cap (a reasoning model
-        // spends a capped budget on hidden thinking and replies empty).
-        const job = await runTextJob({
-          pc,
-          ref: pin,
-          messages: [{ role: "user", content: buildSummaryPrompt({ text, level: keyLevel }) }],
-          maxTokens: undefined,
-          timeoutMs: 60000,
-        })
+        const job = await textJob(pin, [{ role: "user", content: buildSummaryPrompt({ text, level: keyLevel }) }])
         if (summaryRuns.get(key) !== run) return
         const reply = String(job?.text ?? "").trim()
         if (reply) {
