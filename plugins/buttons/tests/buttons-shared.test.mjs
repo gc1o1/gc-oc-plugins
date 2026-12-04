@@ -35,10 +35,10 @@ const LIVE_COMMANDS = [
 
 // ---- defaults ---------------------------------------------------------------
 
-test("DEFAULT_BUTTONS is the seven commands with unique names and ids", () => {
+test("DEFAULT_BUTTONS is the two commands with unique names and ids", () => {
   assert.deepEqual(
     DEFAULT_BUTTONS.map((b) => b.slash),
-    ["sstats", "tline", "cz", "sched", "mcp", "ac", "buttons"],
+    ["btw", "buttons"],
   )
   assert.equal(new Set(DEFAULT_BUTTONS.map((b) => b.fallback)).size, DEFAULT_BUTTONS.length)
   for (const b of DEFAULT_BUTTONS) {
@@ -55,7 +55,7 @@ test("DEFAULT_BUTTONS is the seven commands with unique names and ids", () => {
 test("defaultButtons is a defensive copy (no aliasing of the constant)", () => {
   const a = defaultButtons()
   a[0].slash = "mutated"
-  assert.equal(DEFAULT_BUTTONS[0].slash, "sstats")
+  assert.equal(DEFAULT_BUTTONS[0].slash, "btw")
   assert.notEqual(a[0], DEFAULT_BUTTONS[0])
 })
 

@@ -33,12 +33,7 @@ export const CONFIG_VERSION = 1
 // from each command's own name — the chips ARE the command names — except
 // where a glyph is the natural face (the gear that opens the manager).
 export const DEFAULT_BUTTONS = [
-  { kind: "command", slash: "sstats", fallback: "sstats.open" },
-  { kind: "command", slash: "tline", fallback: "tline.open" },
-  { kind: "command", slash: "cz", fallback: "cz.panel" },
-  { kind: "command", slash: "sched", fallback: "sched.open" },
-  { kind: "command", slash: "mcp", fallback: "mcp.toggle" },
-  { kind: "command", slash: "ac", fallback: "prompt-complete.settings" },
+  { kind: "command", slash: "btw", fallback: "btw" },
   { label: "⚙", kind: "command", slash: "buttons", fallback: "buttons.open" },
 ]
 
