@@ -15,6 +15,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Plugin } from "@opencode/plugin/tui";
 import { jsx } from "@opentui/solid/jsx-runtime";
+import { useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { fittedBlockRows } from "./blocks.js";
 import { exportFileName, normalizeExportDir } from "./export-path.js";
@@ -101,19 +102,7 @@ export default Plugin.define({
     // A full-screen session panel gets no usable width/height props from the
     // host (the panel store only carries a width for split panels, and there is
     // no height at all). Follow the terminal instead. useTerminalDimensions is
-    // exported by one of the OpenTUI runtime modules and is reactive.
-    let useTerminalDimensions = null;
-    for (const spec of ["@opentui/solid", "@opentui/core"]) {
-      try {
-        const mod = await import(spec);
-        if (typeof mod.useTerminalDimensions === "function") {
-          useTerminalDimensions = mod.useTerminalDimensions;
-          break;
-        }
-      } catch {
-        // Try the next runtime module.
-      }
-    }
+    // reactive.
 
     // Escape closes the canvas even while the chat prompt owns the keyboard.
     // Plugin keymap layers only run while a plugin surface has focus, so a
@@ -152,7 +141,7 @@ export default Plugin.define({
       const base = () => theme().text?.base ?? "#ffffff";
       // A fullscreen panel has no useful width/height props, so size the view
       // from the terminal itself. dims() is reactive and updates on resize.
-      const dims = typeof useTerminalDimensions === "function" ? useTerminalDimensions() : null;
+      const dims = useTerminalDimensions();
       const termWidth = () => {
         const d = Number(safe(() => (typeof dims === "function" ? dims() : dims)?.width));
         if (Number.isFinite(d) && d > 0) return d;

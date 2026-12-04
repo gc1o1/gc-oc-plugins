@@ -6,6 +6,7 @@ import { decodePng, encodePng } from "../../src/image.js";
 import { fittedBlockRows } from "../../src/blocks.js";
 import { publishJob, readCurrent } from "../../src/store.js";
 import plugin from "../../tui.js";
+import * as dimensions from "./dimensions.mjs";
 
 const root = process.env.HOME;
 const img = (seed) => {
@@ -54,6 +55,7 @@ const context = {
 };
 const cleanup = await plugin.setup(context);
 try {
+  assert.equal(dimensions.calls, 0, "renderer hook must not run during setup");
   slots.get("app").render();
   const seeded = readCurrent().id;
   layers[0]().commands.find((command) => command.id === "latex.viewer.open").run();
@@ -62,6 +64,7 @@ try {
   assert.notEqual(opened.id, seeded, "opening the viewer must compile and publish the latest reply");
   assert.equal(readFileSync(join(root, "state", "opencode", "latex", "jobs", opened.id, "source.md"), "utf8"), "Newest answer", "opening the viewer must compile the latest reply, not the whole session");
   const tree = slots.get("session.panel").render({ name: "latex.viewer", focused: true });
+  assert.equal(dimensions.calls, 1, "renderer hook runs when the panel mounts");
   const layer = layers[1]();
   assert.equal(layer.enabled, true, "panel keymap must be enabled as a boolean");
   assert.equal(layer.commands.find((item) => item.id === "latex.viewer.next").bind, "n");

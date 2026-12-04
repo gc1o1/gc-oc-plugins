@@ -119,6 +119,7 @@ import { homedir } from "node:os"
 import { basename, join } from "node:path"
 import { Plugin } from "@opencode/plugin/tui"
 import { jsx } from "@opentui/solid/jsx-runtime"
+import { useTerminalDimensions } from "@opentui/solid"
 import { For, Show, createMemo, createSignal } from "solid-js"
 import {
   GLYPHS,
@@ -192,20 +193,6 @@ export default Plugin.define({
   id: "pinned-sessions",
   async setup(context) {
     if (context.options?.enabled === false) return
-
-    // useTerminalDimensions lives in one of the OpenTUI runtime modules; both
-    // are importable from plugin code.  Resolve it best effort for the wide-
-    // terminal gate on the home overlay.  (Same as mcp-toggle/tui.js.)
-    let useTerminalDimensions = null
-    for (const spec of ["@opentui/solid", "@opentui/core"]) {
-      try {
-        const mod = await import(spec)
-        if (typeof mod.useTerminalDimensions === "function") {
-          useTerminalDimensions = mod.useTerminalDimensions
-          break
-        }
-      } catch {}
-    }
 
     const [pinnedIDs, setPinnedIDs] = createSignal([])
 
@@ -1782,7 +1769,7 @@ export default Plugin.define({
       }))
       } catch {}
 
-      const dims = useTerminalDimensions ? useTerminalDimensions() : () => ({ width: Infinity })
+      const dims = useTerminalDimensions()
       return h(
         Show,
         {
