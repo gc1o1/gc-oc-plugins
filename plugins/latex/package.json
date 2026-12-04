@@ -10,5 +10,23 @@
     "./options": "./src/options.js",
     "./markdown-tex": "./src/markdown-tex.js"
   },
-  "scripts": { "test": "node --test tests/*.test.mjs" }
+  "peerDependencies": {
+    "@opentui/core": ">=0.5.8",
+    "@opentui/solid": ">=0.5.8",
+    "solid-js": ">=1.9.0"
+  },
+  "peerDependenciesMeta": {
+    "@opentui/core": {
+      "optional": true
+    },
+    "@opentui/solid": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
 }
