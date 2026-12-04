@@ -4,7 +4,8 @@
 // session, invoking tools, or adding to session history (the /btw spirit).
 //
 // The model rides in the plugin config: the user config file, or an
-// options.json placed next to this file.  Single model, no fallback chain,
+// options.json placed next to this file.  Single model, no fallback chain
+// (the session's current model is used only when none is configured),
 // and a real model id (a config alias is not resolved by the gateway).
 
 import { appendFileSync, mkdirSync } from "node:fs"
@@ -23,6 +24,7 @@ import {
   normalizeVerbosity,
   pickSummaryModel,
   precedingContext,
+  toModelRef,
   readOptionsFile,
   sessionTranscriptText,
   taskTurnText,
@@ -53,6 +55,27 @@ function withTimeout(promise, ms, what) {
     timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms}ms`)), ms)
   })
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
+// No summary model configured: use the model of the session's latest assistant
+// message, so the plugin works without a model set in options.
+async function currentSessionModel(ctx, sessionID) {
+  try {
+    const data = await ctx.session.context({ sessionID })
+    const all = data?.messages ?? data?.data?.messages ?? (Array.isArray(data) ? data : [])
+    for (let i = all.length - 1; i >= 0; i--) {
+      const info = all[i]?.info ?? all[i]
+      if (info?.role !== "assistant" && info?.type !== "assistant") continue
+      const ref = toModelRef({
+        providerID: info.providerID ?? info.model?.providerID,
+        id: info.modelID ?? info.model?.modelID ?? info.model?.id,
+      })
+      if (ref) return ref
+    }
+  } catch (e) {
+    dbg("currentModel.err", { error: String(e?.message ?? e) })
+  }
+  return undefined
 }
 
 // Server-side message lookup.  The text may ride in from the TUI, but the
@@ -180,7 +203,7 @@ export default Plugin.define({
           contextLen = context.length
           prompt = buildSummaryPrompt({ text, role, verbosity, kind, context })
         }
-        const model = pickSummaryModel(opts)
+        const model = pickSummaryModel(opts) ?? (await currentSessionModel(ctx, input.sessionID))
         if (!model) {
           throw error("no_model", "no summary model in plugin config (model or models)", {})
         }

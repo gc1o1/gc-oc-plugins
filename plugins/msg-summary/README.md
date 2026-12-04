@@ -222,7 +222,7 @@ both.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `model` | — | The single summary model as `provider/model-id` (a real model id, not a config alias). Alternatively `models: [...]` — only its first entry is used. No fallback chain. |
+| `model` | — | The single summary model as `provider/model-id` (a real model id, not a config alias). Alternatively `models: [...]` — only its first entry is used. If neither is set, the model of the session's latest assistant message is used. |
 | `variant` | — | Optional configured variant of the summary model (for example `low`). A variant named by an object `model` reference wins; empty keeps the model's own setting. |
 | `context` | `2` | Preceding messages quoted as reference context for the digest (`0` disables) |
 | `taskCap` | `60000` | Max characters of a task turn fed to the digest |
