@@ -61,12 +61,9 @@ test("requestSummary reuses the beautify/gist aux model path", () => {
   assert.match(request, /beautifyModelPin\(\{/)
   assert.match(request, /registered: context\.options\?\.model/)
   assert.match(request, /env: process\.env\.ACTIVITY_BEAUTIFY_MODEL/)
-  assert.match(request, /await providerConfig\(\)/)
-  assert.match(request, /await runTextJob\(\{/)
+  assert.match(request, /await textJob\(pin/)
   assert.match(request, /buildSummaryPrompt\(\{ text, level: keyLevel \}\)/)
   assert.match(request, /viewerSummaryText\(item\)/)
-  assert.match(request, /maxTokens: undefined/)
-  assert.match(request, /timeoutMs: 60000/)
 })
 
 test("an item with no summarizable content never reaches the model", () => {
