@@ -451,8 +451,8 @@ skips `node_modules/`, and the server cannot load the plugin without it.
 
 ```sh
 cd ~/.config/opencode/plugins/context-zip   # or wherever the plugin lives
-npm install              # jsonc-parser, @anthropic-ai/tokenizer, + peer deps
-npm run typecheck        # all imports must resolve (exit 0)
+npm install --omit=dev   # runtime deps only; OpenTUI and solid-js come from the host
+npm run typecheck        # all imports must resolve (exit 0); needs a full npm install
 npm test                 # 455 tests
 ```
 
@@ -463,7 +463,9 @@ OpenCode server (or wait for the next successful reconciliation).
 
 Required peer dependencies (`@opentui/core`, `@opentui/solid`, `solid-js`)
 are declared optional in `package.json` because the host normally supplies
-them at runtime; `npm install` above pulls them in for `tsc`/`tsx` resolution.
+them at runtime. npm does not install optional peers, so they are also listed
+as `devDependencies` for `tsc`/`tsx` resolution. Keep `solid-js` on the 1.x
+line, which `@opentui/solid` requires.
 
 ## Development
 
