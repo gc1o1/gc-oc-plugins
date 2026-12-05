@@ -289,13 +289,23 @@ export default Plugin.define({
     // no late reply can repopulate the cache.
     const [subagentsOpen, setSubagentsOpen] = createSignal(false)
     const [childSessions, setChildSessions] = createSignal(new Map())
+    // Deleted-session tombstones (see forgetSession below): an id removed here
+    // must never come back from a lagging cache or an in-flight child fetch.
+    // Ids are unique, so the tombstone never needs clearing.
+    const forgottenSessionIDs = new Set()
     let subagentGeneration = 0
     let subagentReloadTimer
 
     async function loadSubagents(parentIDs) {
       if (!subagentsOpen()) return
       const generation = ++subagentGeneration
-      const ids = [...new Set((parentIDs ?? []).filter((id) => typeof id === "string" && id))]
+      const ids = [
+        ...new Set(
+          (parentIDs ?? []).filter(
+            (id) => typeof id === "string" && id && !forgottenSessionIDs.has(id),
+          ),
+        ),
+      ]
       if (!ids.length) return
       const fetched = new Map()
       // Chunks of six keep the RPC burst bounded while still parallel enough
@@ -312,7 +322,12 @@ export default Plugin.define({
               })
               const body = res?.data ?? res
               const list = Array.isArray(body) ? body : (Array.isArray(body?.data) ? body.data : [])
-              fetched.set(parentID, list.filter((s) => s && typeof s.id === "string"))
+              fetched.set(
+                parentID,
+                list.filter(
+                  (s) => s && typeof s.id === "string" && !forgottenSessionIDs.has(s.id),
+                ),
+              )
             } catch {}
           }),
         )
@@ -321,7 +336,11 @@ export default Plugin.define({
       if (generation !== subagentGeneration || !subagentsOpen()) return
       setChildSessions((prev) => {
         const next = new Map(prev)
-        for (const [parentID, list] of fetched) next.set(parentID, list)
+        for (const [parentID, list] of fetched) {
+          // A parent deleted while its fetch was in flight must not come back.
+          if (forgottenSessionIDs.has(parentID)) continue
+          next.set(parentID, list)
+        }
         return next
       })
     }
@@ -758,6 +777,69 @@ export default Plugin.define({
     let searchInvalidError = ""
     let textSearchOpen = false
 
+    // --- deleted-session tombstones ---------------------------------------
+    // A deletion must drop the row in the SAME tick, not whenever the host's
+    // reactive session cache catches up: showSwitcher() merges that cache and
+    // the RPC-verified sessionInfo map, either of which can still hold the
+    // removed session on the reopen after ctrl+d.  forgottenSessionIDs (next
+    // to the subagent cache) carries the ids; this helper purges the stores.
+    function forgetSession(id) {
+      if (typeof id !== "string" || !id) return
+      forgottenSessionIDs.add(id)
+      // Force the next verifyPinned() pass to re-probe every pin.
+      verifyKey = ""
+      infoRefreshGeneration.delete(id)
+      setSessionInfo((prev) => {
+        if (!prev.has(id)) return prev
+        const next = new Map(prev)
+        next.delete(id)
+        return next
+      })
+      setAliveIDs((prev) => {
+        if (!prev || !prev.has(id)) return prev
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+      setChildSessions((prev) => {
+        let changed = prev.has(id)
+        for (const list of prev.values()) {
+          if (list.some((child) => child?.id === id)) {
+            changed = true
+            break
+          }
+        }
+        if (!changed) return prev
+        const next = new Map(prev)
+        next.delete(id)
+        for (const [parentID, list] of next) {
+          const kept = list.filter((child) => child?.id !== id)
+          if (kept.length !== list.length) next.set(parentID, kept)
+        }
+        return next
+      })
+      if (pinnedIDs().includes(id)) {
+        try {
+          const file = pinsFile()
+          let text = ""
+          try {
+            text = readFileSync(file, "utf8")
+          } catch {}
+          writeFileSync(file, togglePinnedText(text, id))
+        } catch {}
+        setPinnedIDs((prev) => prev.filter((pinned) => pinned !== id))
+      }
+      updateVisits((draft) => {
+        delete draft[id]
+      }).catch(() => {})
+      updateFlagged((draft) => {
+        delete draft[id]
+      }).catch(() => {})
+      const historyNext = dropHistoryIDs(historyState, new Set([id]))
+      if (historyNext.ids.length !== historyState.ids.length) persistHistory(historyNext)
+      searchIndex.delete(id)
+    }
+
     function searchEpoch(value) {
       if (typeof value === "number" && Number.isFinite(value)) return value
       if (typeof value === "string" && value) {
@@ -1135,7 +1217,9 @@ export default Plugin.define({
       } catch {}
       const byID = new Map()
       for (const s of [...listed, ...context.data.session.list(), ...sessionInfo().values()]) {
-        if (s && s.id !== undefined && !s.parentID) byID.set(s.id, s)
+        if (s && s.id !== undefined && !s.parentID && !forgottenSessionIDs.has(s.id)) {
+          byID.set(s.id, s)
+        }
       }
       // Warm children for every session the switcher lists (not just pins),
       // bounded so a slow/stalled RPC can never stall the dialog.
@@ -1207,7 +1291,9 @@ export default Plugin.define({
       if (subagentsOpen()) {
         const childrenCache = childSessions()
         for (const r of rows) {
-          const children = childrenCache.get(r.id) ?? []
+          const children = (childrenCache.get(r.id) ?? []).filter(
+            (child) => !forgottenSessionIDs.has(child?.id),
+          )
           if (!children.length) continue
           const childFlags = new Map()
           for (const child of children) {
@@ -1321,24 +1407,7 @@ export default Plugin.define({
           return
         }
         reopen = true
-        try {
-          if (pinnedIDs().includes(id)) {
-            const file = pinsFile()
-            let text = ""
-            try {
-              text = readFileSync(file, "utf8")
-            } catch {}
-            writeFileSync(file, togglePinnedText(text, id))
-          }
-        } catch {}
-        updateVisits((draft) => {
-          delete draft[id]
-        }).catch(() => {})
-        updateFlagged((draft) => {
-          delete draft[id]
-        }).catch(() => {})
-        const historyNext = dropHistoryIDs(historyState, new Set([id]))
-        if (historyNext.ids.length !== historyState.ids.length) persistHistory(historyNext)
+        forgetSession(id)
         if (id === currentSessionID()) {
           const next = rows.find((r) => r.id !== id)
           if (next) context.ui.router.navigate({ type: "session", sessionID: next.id })
@@ -1586,12 +1655,8 @@ export default Plugin.define({
       ]
       offs.push(
         context.data.on("session.deleted", (event) => {
-          verifyKey = "" // deleted pins must drop out of the panel and cycling
           const id = sessionIDFromEvent(event, sessionInfoFromEvent(event))
-          if (id) {
-            const historyNext = dropHistoryIDs(historyState, new Set([id]))
-            if (historyNext.ids.length !== historyState.ids.length) persistHistory(historyNext)
-          }
+          if (id) forgetSession(id)
           scheduleReload()
           scheduleSubagentsReload()
         }),

@@ -38,7 +38,8 @@ first.
   (the bullet lights in the switcher, the sidebar and the tabs bar together).
   A `ctrl+d` action
   deletes the highlighted session outright (session plus children, its pin,
-  and its visit stamp). `ctrl+o` again closes the dialog (Escape is not a
+  and its visit stamp); an open switcher redraws at once with the row gone.
+  `ctrl+o` again closes the dialog (Escape is not a
   substitute — it would also cancel a question pending behind the dialog).
 - **Subagent tree** (`alt+s`, off by default): the switcher lists direct child
   sessions indented under each parent it shows (pinned or not); the sidebar
@@ -210,7 +211,7 @@ script, which fires no plugin hook), so an hourly liveness sweep probes every
 `visits`/`flagged` key and every `history` id and drops only the entries whose session is provably
 gone (definite not-found verdicts); transient errors are kept and retried on
 the next sweep. Pinned ids are verified separately and are unpinned when their
-session is gone.
+session is gone; a deletion redraws an open switcher at once without the row.
 
 Marking seen is persistent: it stamps `time.viewed` through the server API
 (`session.view`), which only moves that timestamp forward. Marking unseen has
