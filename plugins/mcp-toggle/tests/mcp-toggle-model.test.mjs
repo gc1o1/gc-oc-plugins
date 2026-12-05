@@ -167,13 +167,13 @@ test("writeOptionsFile: creates parent dirs, replaces content atomically, no tem
   const configPath = userOptionsPath(env, home);
   assert.equal(existsSync(dirname(configPath)), false); // parent dirs absent to start
   const returned = writeOptionsFile(
-    { model: "acme/inkling-2-mini", variant: "max", descriptions: { a: "b" } },
+    { model: "acme/qwen4-35b-a3b", variant: "max", descriptions: { a: "b" } },
     env,
     home,
   );
   assert.equal(returned, configPath); // the user path, as before
   assert.deepEqual(JSON.parse(readFileSync(configPath, "utf8")), {
-    model: "acme/inkling-2-mini",
+    model: "acme/qwen4-35b-a3b",
     variant: "max",
     descriptions: { a: "b" },
   });
