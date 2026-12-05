@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "days": 30,
+  "minCandidates": 50,
+  "dryRun": false,
+  "protectPinned": true,
+  "protectTabs": true,
+  "protectCurrent": true,
+  "protectBusy": true
+}
