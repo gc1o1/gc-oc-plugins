@@ -46,9 +46,46 @@ OpenCode setup loads from, and enable them in `opencode.json`.  Plugins are
 loaded as directories: `package.json`'s `main` is the server half and its
 `./tui` export the TUI half.
 
+### Using install.sh
+
+From a clone of this repository:
+
+```sh
+./install.sh              # install every plugin
+./install.sh context-zip  # install one plugin
+./install.sh --update     # also replace plugins already installed
+```
+
+The installer stages each plugin outside the live plugin directory, installs
+its runtime npm dependencies there, verifies them, and only then moves the
+complete directory into `~/.config/opencode/plugins/`.  This prevents a running
+OpenCode server from discovering a plugin before its dependencies exist.
+Existing plugins are left untouched by default; `--update` replaces them.  If a
+server logged a failed plugin load before you ran the installer, restart the
+background service once so it clears the cached resolution failure:
+
+```sh
+opencode service restart
+```
+
+Restarting only the TUI is not enough — it reconnects to the same background
+service and keeps the cached failure.
+
+To uninstall, use `./uninstall.sh` with the same plugin names:
+
+```sh
+./uninstall.sh context-zip  # remove one plugin
+./uninstall.sh              # remove every plugin from this repo
+./uninstall.sh --yes        # skip the confirmation prompt
+```
+
+The uninstaller only removes plugin directories for names present in
+`./plugins/`; plugin state stored outside the plugin directory is not touched.
+
 `context-zip` is TypeScript and needs its dependencies installed in the
-plugin directory (`npm install --omit=dev` inside the directory; see
-`plugins/context-zip/README.md` for full steps); the rest are plain ESM with
+plugin directory; `install.sh` does this automatically.  If installing it by
+hand, use `npm install --omit=dev` inside the directory (see
+`plugins/context-zip/README.md` for full steps).  The rest are plain ESM with
 no runtime dependencies beyond `@opentui/*` and `solid-js` supplied by the
 host.
 
