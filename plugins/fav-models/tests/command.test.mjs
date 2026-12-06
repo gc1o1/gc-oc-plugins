@@ -1003,8 +1003,49 @@ test("the edit sentinel without an editor reports an error and keeps the picker 
   assert.equal(h.switchCalls.length, 0);
 });
 
-test("editing the ladder down to empty warns and closes the picker", async () => {
-  const answers = ["@edit"];
+test("an empty ladder still opens the picker with an empty list", async () => {
+  const h = harness({
+    ladder: { version: 1, cursor: 0, entries: [] },
+    select: async () => undefined,
+  });
+
+  await h.picker.pick(0);
+
+  assert.equal(h.dialogCalls.length, 1);
+  assert.deepEqual(h.dialogCalls[0].options, []);
+  assert.equal(h.dialogCalls[0].current, "0");
+  assert.equal(h.dialogCalls[0].edit, true);
+  assert.equal(h.toasts.length, 0);
+  assert.equal(h.switchCalls.length, 0);
+});
+
+test("the empty picker's editor can add the first rung", async () => {
+  const answers = ["@edit", undefined];
+  const h = harness({
+    ladder: { version: 1, cursor: 0, entries: [] },
+    select: async () => answers.shift(),
+    editLadder: async () => {
+      await Promise.resolve();
+      h.setState({
+        version: 1,
+        cursor: 0,
+        entries: [{ providerID: "acme", modelID: "model-z", label: "model-z" }],
+      });
+    },
+  });
+
+  await h.picker.pick(0);
+
+  assert.equal(h.editCalls.length, 1);
+  assert.equal(h.dialogCalls.length, 2);
+  assert.deepEqual(h.dialogCalls[0].options, []);
+  assert.deepEqual(h.dialogCalls[1].options.map((option) => option.value), ["0"]);
+  assert.equal(h.toasts.length, 0);
+  assert.equal(h.switchCalls.length, 0);
+});
+
+test("editing the ladder down to empty reopens the empty picker", async () => {
+  const answers = ["@edit", undefined];
   const h = harness({
     select: async () => answers.shift(),
     editLadder: async () => h.setState({ version: 1, cursor: 0, entries: [] }),
@@ -1012,9 +1053,10 @@ test("editing the ladder down to empty warns and closes the picker", async () =>
 
   await h.picker.pick(0);
 
-  assert.equal(h.dialogCalls.length, 1);
-  assert.equal(h.toasts.at(-1).message, "fav-models: the ladder is empty");
-  assert.equal(h.toasts.at(-1).variant, "warning");
+  assert.equal(h.dialogCalls.length, 2);
+  assert.deepEqual(h.dialogCalls[1].options, []);
+  assert.equal(h.dialogCalls[1].current, "0");
+  assert.equal(h.toasts.length, 0);
   assert.equal(h.switchCalls.length, 0);
 });
 

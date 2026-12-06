@@ -153,8 +153,9 @@ Location:
 
 When the user file does not exist yet, a `ladder.json` placed next to the
 plugin is read as a fallback (the plugin ships only `ladder.example.json`, not
-that file). If it is absent too, the built-in ladder is empty; add your own
-rows or write a `ladder.json`.
+that file). If it is absent too, the built-in ladder is empty; F3 still opens
+an empty picker there, and `e` opens the ladder editor so rows can be added
+without writing the file by hand.
 
 Writes always go to the user path (1–3), never to the plugin-adjacent
 fallback, and are atomic (temp file + rename). The file is re-read whenever the
@@ -315,8 +316,9 @@ currently served — only whether the file is internally consistent.
   with the first selected candidate and your draft; it does not discard the opt-in.
 - **“open a session first”** — the picker applies on a session or on the
   new-session (home) screen. Open or create one.
-- **“the ladder is empty”** — every row was removed. Press `a` in the ladder
-  editor, use `fav_models_add`, or put rows back in `ladder.json`.
+- **The picker opens with no rows** — the ladder is empty (or every rung was
+  removed). Press `e` to open the ladder editor and add rows with `a`, or use
+  `fav_models_add`, or put rows back in `ladder.json`.
 - **Switch fails with a provider error** — the row's `providerID`/`modelID` is
   not accepted by the provider. `fav_models_check` only validates the file,
   not the provider catalog.

@@ -81,6 +81,7 @@ export function showModelDialog(context, { title, current, options, multi = fals
     const visible = () => Math.max(1, Math.min(options.length, Math.floor((context.renderer?.height ?? 40) * 0.6)));
     const cols = () => Math.max(12, Math.min(110, (context.renderer?.width ?? 80) - 8));
     const move = (delta) => {
+      if (!options.length) return;
       setSelected((i) => (i + delta + options.length) % options.length);
       const top = Number(scroller?.scrollTop) || 0;
       if (selected() < top) safe(() => { scroller.scrollTop = selected(); });
