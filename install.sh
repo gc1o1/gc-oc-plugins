@@ -6,6 +6,7 @@
 #   ./install.sh                    # install every plugin
 #   ./install.sh plugin1 plugin2    # install only the named plugins
 #   ./install.sh --update plugin1   # replace even unchanged plugins
+#   ./install.sh --install-deps latex  # also install a plugin's external tools
 #
 # Each plugin is staged outside the live plugin directory, its runtime npm
 # dependencies are installed there, and only then is the completed directory
@@ -24,23 +25,33 @@ STAGING_ROOT="$HOME/.config/opencode/.gc-oc-plugins-staging"
 
 usage() {
     cat <<'EOF'
-Usage: ./install.sh [--update] [plugin ...]
+Usage: ./install.sh [--update] [--install-deps] [plugin ...]
 
   --update, --force  Replace plugins even when the installed copy matches.
+  --install-deps     Let each plugin's check-deps.sh install missing external
+                     programs with the system package manager.
   -h, --help         Show this help.
 
 With no plugin names, every plugin in ./plugins/ is installed. Installed
 plugins whose files differ from ./plugins/ are replaced; up-to-date ones
-are left untouched.
+are left untouched. A plugin directory may ship a check-deps.sh hook; it is
+run after install (and for up-to-date plugins) to report missing external
+programs.
 EOF
 }
 
 UPDATE=0
+INSTALL_DEPS=0
+DEPS_MISSING=0
 PLUGIN_NAMES=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --update|--force)
             UPDATE=1
+            shift
+            ;;
+        --install-deps)
+            INSTALL_DEPS=1
             shift
             ;;
         -h|--help)
@@ -103,6 +114,24 @@ plugin_matches() {
     diff -rq "${exclude[@]}" "$src" "$dst" >/dev/null 2>&1
 }
 
+# Plugins may ship an executable check-deps.sh hook. It reports missing
+# external programs itself and exits nonzero when something is missing;
+# --install-deps asks it to install them too. A failed check never aborts the
+# installation: the plugin may still be useful with explicit commands.
+check_dependencies() {
+    local plugin_name="$1" plugin_dir="$2"
+    local hook="$plugin_dir/check-deps.sh"
+    if [ ! -f "$hook" ]; then
+        return 0
+    fi
+    echo "     checking external dependencies..."
+    if [ "$INSTALL_DEPS" -eq 1 ]; then
+        bash "$hook" --install || DEPS_MISSING=$((DEPS_MISSING + 1))
+    else
+        bash "$hook" || DEPS_MISSING=$((DEPS_MISSING + 1))
+    fi
+}
+
 INSTALLED=0
 for plugin_name in "${PLUGIN_NAMES[@]}"; do
     plugin_src="$PLUGINS_SRC/$plugin_name"
@@ -115,6 +144,7 @@ for plugin_name in "${PLUGIN_NAMES[@]}"; do
     if [ -e "$plugin_dst" ] || [ -L "$plugin_dst" ]; then
         if [ "$UPDATE" -ne 1 ] && plugin_matches "$plugin_src" "$plugin_dst"; then
             echo "  == $plugin_name (already installed; up to date)"
+            check_dependencies "$plugin_name" "$plugin_dst"
             continue
         fi
     fi
@@ -176,6 +206,7 @@ for plugin_name in "${PLUGIN_NAMES[@]}"; do
     else
         mv "$stage" "$plugin_dst"
     fi
+    check_dependencies "$plugin_name" "$plugin_dst"
     INSTALLED=$((INSTALLED + 1))
 done
 
@@ -184,6 +215,17 @@ if [ "$UPDATE" -eq 1 ]; then
     echo "Done. Plugins installed to $PLUGINS_DST (existing plugins replaced with --update)."
 else
     echo "Done. Plugins installed to $PLUGINS_DST (changed plugins replaced; up-to-date plugins left untouched)."
+fi
+
+if [ "$DEPS_MISSING" -gt 0 ]; then
+    echo
+    echo "Some plugins report missing external programs."
+    if [ "$INSTALL_DEPS" -eq 1 ]; then
+        echo "Install them manually using the messages above."
+    else
+        echo "Re-run with --install-deps to let each plugin try to install them."
+        echo "If a plugin cannot install automatically, follow the commands above."
+    fi
 fi
 
 if [ "$INSTALLED" -gt 0 ]; then

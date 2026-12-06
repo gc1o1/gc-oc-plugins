@@ -54,6 +54,7 @@ From a clone of this repository:
 ./install.sh              # install every plugin
 ./install.sh context-zip  # install one plugin
 ./install.sh --update     # replace plugins even if unchanged
+./install.sh --install-deps latex  # also install the plugin's external tools
 ```
 
 The installer stages each plugin outside the live plugin directory, installs
@@ -62,6 +63,15 @@ complete directory into `~/.config/opencode/plugins/`.  This prevents a running
 OpenCode server from discovering a plugin before its dependencies exist.
 Installed plugins are compared with `./plugins/`: changed ones are replaced and
 up-to-date ones are left untouched.  `--update` replaces them unconditionally.
+
+A plugin may ship a `check-deps.sh` hook for external, non-npm programs.  The
+installer runs it after installing the plugin and also when the plugin is
+already up to date; the hook reports what is missing and prints the install
+commands for the current platform.  With `--install-deps`, the hook is run with
+`--install` so it can install those programs through a supported system
+package manager.  A missing program only produces a warning, never a failed
+installation.  On Windows, install the tools manually as printed by the hook.
+
 If a server logged a failed plugin load before you ran the installer, restart
 the background service once so it clears the cached resolution failure:
 

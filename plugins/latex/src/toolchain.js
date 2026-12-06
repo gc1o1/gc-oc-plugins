@@ -64,7 +64,8 @@ function select(stage, input, candidates, env, platform) {
     const executable = findExecutable(names, env, platform);
     if (executable) return { mode: "auto", name: candidate.name, command: [executable, ...candidate.args], executable, diagnostic: null };
   }
-  return { mode: "unavailable", command: null, executable: null, diagnostic: `${stage}: no executable found (tried ${candidates.map((item) => item.name).join(", ")})` };
+  const hint = stage === "pdf" ? "install a TeX engine" : "install a PDF rasterizer";
+  return { mode: "unavailable", command: null, executable: null, diagnostic: `${stage}: no executable found (tried ${candidates.map((item) => item.name).join(", ")}); ${hint} (run check-deps.sh --install)` };
 }
 
 /** Resolve independent PDF/PNG modes using only the supplied environment and filesystem. */

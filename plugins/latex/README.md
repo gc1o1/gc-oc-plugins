@@ -14,9 +14,30 @@ options file is not touched. Restart OpenCode afterwards so it reloads the
 plugin. Do not move or remove `plugin-options/latex.json` if you want to keep
 your settings.
 
-The default configuration uses `auto` for both commands. Install the external
-tools below and ensure they are on OpenCode's `PATH`, then restart OpenCode and
-run `/latex` in a session with an assistant reply. No options file is required.
+The default configuration uses `auto` for both commands, so the plugin needs
+the external tools below. The installer runs `check-deps.sh` and prints the
+install commands for your platform when something is missing. To let it install
+the missing programs as well:
+
+```sh
+./install.sh --install-deps latex
+```
+
+The check also runs for an already up-to-date installation, and the script can
+be used on its own from this directory or the installed copy:
+
+```sh
+./check-deps.sh            # report missing programs and print commands
+./check-deps.sh --install  # install them with the system package manager
+```
+
+It checks for a TeX engine and a PDF rasterizer, supports Debian/Ubuntu,
+Fedora/RHEL, Arch, openSUSE and Alpine package managers, Homebrew on macOS, and
+prints manual instructions on Windows. After installing, ensure the tools are
+on OpenCode's `PATH`, restart OpenCode, and run `/latex` in a session with an
+assistant reply. No options file is required. If an auto-detected tool is still
+missing, `latex_pdf_path` reports the toolchain status and the render error
+points at `check-deps.sh`.
 
 ## Requirements
 
@@ -32,6 +53,11 @@ The plugin has no npm dependencies, but rendering needs external programs on
 - **LaTeX packages** — generated documents need `array`, `longtable` and
   `geometry` (for the default page preset);
   `booktabs` is used when installed.
+
+`check-deps.sh` checks the default `auto` configuration and installs a minimal
+set: TeX Live and Poppler (`tectonic` and Poppler with Homebrew on macOS). The
+script does not apply if you configured explicit `pdfCommand`/`pngCommand`
+values, and a missing rasterizer is harmless when `pngCommand` is `"none"`.
 
 Example installs:
 

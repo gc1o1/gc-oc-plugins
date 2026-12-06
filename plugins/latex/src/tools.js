@@ -1,6 +1,7 @@
 // Model-facing tools: render Markdown or TeX, and report the current PDF.
 import { buildDocument } from "./build.js";
 import { resolveOptions } from "./options.js";
+import { resolveToolchain } from "./toolchain.js";
 import { describeCurrent, readCurrent } from "./store.js";
 import { pickAssistant, preview } from "./messages.js";
 
@@ -74,7 +75,7 @@ export function createLatexTools(ctx = {}) {
     },
     {
       name: "latex_pdf_path",
-      description: "Show the current rendered PDF path, page count, title and live-PDF mirror status. Renders nothing.",
+      description: "Show the current rendered PDF path, page count, title, live-PDF mirror status and external toolchain availability. Renders nothing.",
       input: { type: "object", properties: {}, additionalProperties: false },
       output: { type: "string" },
       options: { permission: "latex", codemode: true },
@@ -85,6 +86,18 @@ export function createLatexTools(ctx = {}) {
           const lines = [describeCurrent(record)];
           if (record) lines.push(`Pages: ${record.pageCount}`);
           if (options.livePdfPath) lines.push(`Live PDF setting: ${options.livePdfPath}`);
+          const toolchain = resolveToolchain(
+            { pdfCommand: options.pdfCommand, pngCommand: options.pngCommand },
+            { env: process.env, platform: process.platform },
+          );
+          const stage = (value) => {
+            if (value.mode === "auto") return `${value.name} (${value.executable})`;
+            if (value.mode === "custom") return "custom command";
+            if (value.mode === "disabled") return "disabled";
+            return `unavailable — ${value.diagnostic}`;
+          };
+          lines.push(`TeX engine: ${stage(toolchain.pdf)}`);
+          lines.push(`PDF rasterizer: ${stage(toolchain.png)}`);
           if (record?.diagnostics?.length) lines.push(`Diagnostics:\n${record.diagnostics.slice(0, 10).join("\n")}`);
           return lines.join("\n");
         } catch (error) {
