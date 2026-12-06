@@ -108,11 +108,12 @@
 // them later."): the Close-tab action (ctrl+w -> closeTabRow) and the manual
 // unseen toggle (alt+1 -> session.unseen.toggle + an "Unread" action ->
 // toggleUnseen) are REMOVED from the action bar and the keymap.  Their
-// handlers, the manual-flag storage and pokeUnseen() stay wired but
-// dormant.  For the record: claiming "input.delete.word.backward" is what
-// routed ctrl+w into the dialog (the search box eats that key), and
-// terminals cannot encode Ctrl+digit (ctrl+1 arrives as a plain "1"), which
-// is why the toggle had moved to alt+1.
+// handlers, the manual-flag storage and pokeUnseen() stay wired but dormant.
+// ctrl+w now opens the Workspaces submenu; alt+1 remains unbound.  For the
+// record: claiming "input.delete.word.backward" is what routed ctrl+w into
+// the dialog (the search box eats that key), and terminals cannot encode
+// Ctrl+digit (ctrl+1 arrives as a plain "1"), which is why the toggle had
+// moved to alt+1.
 
 import { existsSync, readFileSync, watch, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -1200,6 +1201,86 @@ export default Plugin.define({
       }
     }
 
+    // Workspace (project) rows live in their own submenu now, not in the
+    // session list.  Keep the same row shape as the old second section:
+    // footer grid with the home-relative location, middle-truncated name.
+    function workspaceOptions(now, titleWidth) {
+      const options = []
+      const seenDirs = new Set()
+      for (const p of context.data.project.list()) {
+        const directory = p?.canonical
+        if (!directory || directory === "/" || seenDirs.has(directory)) continue
+        seenDirs.add(directory)
+        const info = footerInfo(now, 0, 0, false, homeRelative(directory, homedir()))
+        options.push({
+          title: `      ${p.name || basename(directory)}`,
+          value: `prj:${directory}`,
+          category: "Workspaces",
+          searchText: `${directory} ${p.name ?? ""}`.toLowerCase(),
+          titleWidth,
+          footer: info,
+          searchFooter: info,
+        })
+      }
+      return options
+    }
+
+    // Submenu opened with ctrl+w from the session switcher.  It lists only
+    // workspaces; selecting one opens that workspace's home route.  ctrl+w
+    // returns to the session list, ctrl+o closes the whole switcher.
+    async function showWorkspaceSwitcher(workspaceRows) {
+      let wake = null
+      const woken = new Promise((resolve) => { wake = resolve })
+      let back = false
+      let closed = false
+      try {
+        const picking = context.ui.dialog.select({
+          title: "Workspaces",
+          placeholder: "Search workspaces...",
+          options: workspaceRows,
+          search: (query, opts) =>
+            opts.filter((o) => matchesQuery(o.searchText ?? o.title ?? "", query)),
+          actions: [
+            {
+              title: "Sessions",
+              command: "session.workspaces.back",
+              bind: "ctrl+w",
+              selection: "none",
+              onTrigger: () => {
+                back = true
+                context.ui.dialog.clear()
+                wake()
+              },
+            },
+            {
+              title: "Close",
+              command: "session.workspaces.close",
+              bind: "ctrl+o",
+              selection: "none",
+              onTrigger: () => {
+                closed = true
+                context.ui.dialog.clear()
+                wake()
+              },
+            },
+          ],
+        })
+        try {
+          context.ui.dialog.set?.({ size: "xlarge" })
+        } catch {}
+        const choice = await Promise.race([
+          Promise.resolve(picking).then((value) => ({ picked: value })),
+          woken.then(() => ({ woken: true })),
+        ])
+        if (back) return { back: true }
+        if (closed || choice.woken || choice.picked == null) return {}
+        const value = typeof choice.picked === "string" ? choice.picked : ""
+        return value.startsWith("prj:") ? { directory: value.slice(4) } : {}
+      } catch {
+        return {}
+      }
+    }
+
     async function showSwitcher() {
       // One-shot wake channel: our own action handlers clear the dialog and
       // resolve `woken`, so we never depend on the host settling its selection
@@ -1368,25 +1449,9 @@ export default Plugin.define({
           })
         }
       }
-      // Projects keep the native dialog's second section, after the sessions.
-      const seenDirs = new Set()
-      for (const p of context.data.project.list()) {
-        const directory = p?.canonical
-        if (!directory || directory === "/" || seenDirs.has(directory)) continue
-        seenDirs.add(directory)
-        // Same grid as the sessions: projects have no visit/update ages (so
-        // both render "-") and their location sits in the repository column.
-        const info = footerInfo(now, 0, 0, false, homeRelative(directory, homedir()))
-        options.push({
-          title: `      ${p.name || basename(directory)}`,
-          value: `prj:${directory}`,
-          category: "Projects",
-          searchText: `${directory} ${p.name ?? ""}`.toLowerCase(),
-          titleWidth,
-          footer: info,
-          searchFooter: info,
-        })
-      }
+      // Workspaces get their own ctrl+w submenu below; they are deliberately
+      // not mixed into the session rows.
+      const workspaceRows = workspaceOptions(now, titleWidth)
       // ctrl+d deletes the highlighted session (a dialog-scoped action, same
       // pattern as the native move_session dialog's ctrl+d "Delete worktree"
       // next to the global session.delete bind): the server removes the
@@ -1394,10 +1459,11 @@ export default Plugin.define({
       // visit stamp drops out of storage, and if the deleted session is the
       // one behind the dialog we hop to the nearest remaining row.  The
       // dialog then closes and openSwitcher() re-opens it with the row gone
-      // (showSwitcher() returns true).  Project rows have no session to
-      // delete (see the action's `disabled`).
+      // (showSwitcher() returns true).  Workspaces live in their own ctrl+w
+      // dialog; the prj: guard below stays defensive.
       let reopen = false
       let textSearch = false
+      let workspaceMenu = false
       const deleteRow = async (value) => {
         const id = typeof value === "string" && !value.startsWith("prj:") ? value : undefined
         if (!id) return
@@ -1423,7 +1489,8 @@ export default Plugin.define({
       // in the core keymap and in every installed plugin, and terminals encode
       // it reliably as ESC i.  Ctrl+, is not usable either: without the Kitty
       // keyboard protocol it arrives as a plain comma.  Like Delete, `disabled`
-      // is not forwarded to the action bar, so project rows are guarded here.
+      // is not forwarded to the action bar, so non-session values are guarded
+      // here (workspaces live in their own dialog).
       const copyID = (value) => {
         const id = typeof value === "string" && !value.startsWith("prj:") ? value : undefined
         if (!id) return
@@ -1439,9 +1506,10 @@ export default Plugin.define({
         })
       }
       // PARKED 2026-10-21: the ctrl+w action that called closeTabRow() was
-      // removed (user request; revisit later).  Behavior when revived:
-      // closes the highlighted session's tab (only rows with one: the "#"
-      // marker is the same "open in a tab" test), then re-opens the list
+      // removed (user request; revisit later); ctrl+w now opens the
+      // Workspaces submenu.  If revived, the close-tab behavior was: close
+      // the highlighted session's tab (only rows with one: the "#"
+      // marker is the same "open in a tab" test), then re-open the list
       // with the marker gone.  Two timing traps here (learned the hard way):
       // (1) context.ui.tabs.close(id) only reports that the close was
       // DISPATCHED — the bridge returns true whenever the id is a tab at
@@ -1463,7 +1531,7 @@ export default Plugin.define({
       try {
         const picking = context.ui.dialog.select({
           title: "Open",
-          placeholder: "Search sessions and projects...",
+          placeholder: "Search sessions...",
           // No `current`: passing it draws the native current-session bullet
           // on the row, and the visit order already shows where "here" is.
           options,
@@ -1505,7 +1573,7 @@ export default Plugin.define({
               // longer bound, because the dialog's search input treats the
               // leader key as text.  ctrl+f compiles into the dialog's own
               // modal keymap layer like ctrl+u/ctrl+d.  The handler receives
-              // the row's value; togglePin() ignores project rows.
+              // the row's value; non-session values are ignored by togglePin().
               title: "Pin",
               command: "session.pinned.toggle",
               bind: "ctrl+f",
@@ -1522,7 +1590,7 @@ export default Plugin.define({
               // Row-scoped clipboard copy: the value is the session id, which
               // is what /continue and other session-scoped tools need.  The
               // handler keeps the dialog open so several ids can be copied in
-              // one visit; copyID() guards project rows (disabled is not
+              // one visit; copyID() ignores non-session values (disabled is not
               // forwarded, as with Delete).
               title: "Copy ID",
               command: "session.copy.id",
@@ -1558,7 +1626,7 @@ export default Plugin.define({
               // row-scoped actions as (option) => onTrigger(option.value),
               // so the handler receives the row's VALUE STRING.  `disabled`
               // is NOT forwarded (the bar lists every action on every row),
-              // so the safety gate lives in deleteRow(): project rows and
+              // so the safety gate lives in deleteRow(): non-session values and
               // unresolved rows no-op.
               command: "session.delete",
               bind: "ctrl+d",
@@ -1567,6 +1635,30 @@ export default Plugin.define({
                 return typeof v !== "string" || v.startsWith("prj:")
               },
               onTrigger: (x) => void deleteRow(typeof x === "string" ? x : x?.value),
+            },
+            {
+              // Workspaces are a separate submenu: ctrl+w swaps the dialog to
+              // the project list, and ctrl+w there swaps back.  Keeping them
+              // out of the session rows means typing/filtering only sees
+              // sessions.
+              title: "Workspaces",
+              command: "session.workspaces.open",
+              bind: "ctrl+w",
+              selection: "none",
+              onTrigger: () => {
+                if (!workspaceRows.length) {
+                  context.ui.toast?.show?.({
+                    title: "Workspaces",
+                    message: "No workspaces found.",
+                    variant: "info",
+                    duration: 2500,
+                  })
+                  return
+                }
+                workspaceMenu = true
+                context.ui.dialog.clear()
+                wake()
+              },
             },
             {
               // Opens the full-text search dialog over every session's
@@ -1627,12 +1719,19 @@ export default Plugin.define({
           await openTextSearch()
           return
         }
-        if (reopen) return true // reopen the switcher with the list rebuilt
-        if (picked == null) return
-        if (typeof picked === "string" && picked.startsWith("prj:")) {
-          context.ui.router.navigate({ type: "home", location: { directory: picked.slice(4) } })
+        if (workspaceMenu) {
+          const workspace = await showWorkspaceSwitcher(workspaceRows)
+          if (workspace.back) return true
+          if (workspace.directory) {
+            context.ui.router.navigate({
+              type: "home",
+              location: { directory: workspace.directory },
+            })
+          }
           return
         }
+        if (reopen) return true // reopen the switcher with the list rebuilt
+        if (picked == null) return
         lastVisitedID = picked
         stampVisit(picked)
         if (picked !== currentSessionID()) {
@@ -1803,7 +1902,7 @@ export default Plugin.define({
           })),
           {
             id: "session.open.visited",
-            title: "Open recent sessions and projects (visited order)",
+            title: "Open recent sessions (ctrl+w: workspaces)",
             group: "Session",
             bind: "ctrl+o",
             palette: true,
