@@ -5,14 +5,15 @@
 # Usage:
 #   ./install.sh                    # install every plugin
 #   ./install.sh plugin1 plugin2    # install only the named plugins
-#   ./install.sh --update plugin1   # replace already-installed plugins
+#   ./install.sh --update plugin1   # replace even unchanged plugins
 #
 # Each plugin is staged outside the live plugin directory, its runtime npm
 # dependencies are installed there, and only then is the completed directory
 # moved into place. This keeps a running OpenCode server from discovering a
 # plugin before its dependencies exist.
 #
-# Existing plugins are left untouched unless --update is given.
+# An installed plugin whose files differ from ./plugins/ is replaced; one that
+# already matches is left untouched. --update replaces unconditionally.
 #
 set -euo pipefail
 
@@ -25,10 +26,12 @@ usage() {
     cat <<'EOF'
 Usage: ./install.sh [--update] [plugin ...]
 
-  --update, --force  Replace plugins that already exist in the destination.
+  --update, --force  Replace plugins even when the installed copy matches.
   -h, --help         Show this help.
 
-With no plugin names, every plugin in ./plugins/ is installed.
+With no plugin names, every plugin in ./plugins/ is installed. Installed
+plugins whose files differ from ./plugins/ are replaced; up-to-date ones
+are left untouched.
 EOF
 }
 
@@ -88,6 +91,18 @@ runtime_dependency_count() {
     ' "$1"
 }
 
+# Whether the installed copy already matches ./plugins/. Generated content is
+# ignored: node_modules, and a package-lock.json that only the installer
+# created (npm install writes one when the source ships none).
+plugin_matches() {
+    local src="$1" dst="$2"
+    local -a exclude=(-x node_modules)
+    if [ ! -f "$src/package-lock.json" ]; then
+        exclude+=(-x package-lock.json)
+    fi
+    diff -rq "${exclude[@]}" "$src" "$dst" >/dev/null 2>&1
+}
+
 INSTALLED=0
 for plugin_name in "${PLUGIN_NAMES[@]}"; do
     plugin_src="$PLUGINS_SRC/$plugin_name"
@@ -98,8 +113,8 @@ for plugin_name in "${PLUGIN_NAMES[@]}"; do
 
     plugin_dst="$PLUGINS_DST/$plugin_name"
     if [ -e "$plugin_dst" ] || [ -L "$plugin_dst" ]; then
-        if [ "$UPDATE" -ne 1 ]; then
-            echo "  -- $plugin_name (already installed; left untouched)"
+        if [ "$UPDATE" -ne 1 ] && plugin_matches "$plugin_src" "$plugin_dst"; then
+            echo "  == $plugin_name (already installed; up to date)"
             continue
         fi
     fi
@@ -136,18 +151,27 @@ for plugin_name in "${PLUGIN_NAMES[@]}"; do
         fi
     fi
 
-    # Publish only a complete plugin. With --update the old copy is moved
-    # aside first so a failed publish can be rolled back.
+    # Publish only a complete plugin. When replacing, the old copy is moved
+    # aside first so a failed publish can be rolled back. Windows may refuse
+    # that rename while OpenCode holds the live plugin directory open (the
+    # directory itself is locked even though its files are not); in that case
+    # replace the directory's contents in place instead, keeping the
+    # directory inode/handle intact.
     if [ -e "$plugin_dst" ] || [ -L "$plugin_dst" ]; then
         backup="$RUN_STAGE/.old-$plugin_name"
         rm -rf "$backup"
-        mv "$plugin_dst" "$backup"
-        if mv "$stage" "$plugin_dst"; then
-            rm -rf "$backup"
+        if mv "$plugin_dst" "$backup" 2>/dev/null; then
+            if mv "$stage" "$plugin_dst"; then
+                rm -rf "$backup"
+            else
+                echo "     !! failed to publish '$plugin_name'; restoring previous copy" >&2
+                mv "$backup" "$plugin_dst"
+                exit 1
+            fi
         else
-            echo "     !! failed to publish '$plugin_name'; restoring previous copy" >&2
-            mv "$backup" "$plugin_dst"
-            exit 1
+            echo "     replacing '$plugin_name' in place (installed directory is locked)"
+            find "$plugin_dst" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+            ( cd "$stage" && tar -cf - . ) | ( cd "$plugin_dst" && tar -xf - )
         fi
     else
         mv "$stage" "$plugin_dst"
@@ -159,7 +183,7 @@ echo
 if [ "$UPDATE" -eq 1 ]; then
     echo "Done. Plugins installed to $PLUGINS_DST (existing plugins replaced with --update)."
 else
-    echo "Done. Plugins installed to $PLUGINS_DST (existing plugins left untouched)."
+    echo "Done. Plugins installed to $PLUGINS_DST (changed plugins replaced; up-to-date plugins left untouched)."
 fi
 
 if [ "$INSTALLED" -gt 0 ]; then

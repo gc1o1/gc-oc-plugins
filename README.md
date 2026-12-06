@@ -53,16 +53,17 @@ From a clone of this repository:
 ```sh
 ./install.sh              # install every plugin
 ./install.sh context-zip  # install one plugin
-./install.sh --update     # also replace plugins already installed
+./install.sh --update     # replace plugins even if unchanged
 ```
 
 The installer stages each plugin outside the live plugin directory, installs
 its runtime npm dependencies there, verifies them, and only then moves the
 complete directory into `~/.config/opencode/plugins/`.  This prevents a running
 OpenCode server from discovering a plugin before its dependencies exist.
-Existing plugins are left untouched by default; `--update` replaces them.  If a
-server logged a failed plugin load before you ran the installer, restart the
-background service once so it clears the cached resolution failure:
+Installed plugins are compared with `./plugins/`: changed ones are replaced and
+up-to-date ones are left untouched.  `--update` replaces them unconditionally.
+If a server logged a failed plugin load before you ran the installer, restart
+the background service once so it clears the cached resolution failure:
 
 ```sh
 opencode service restart

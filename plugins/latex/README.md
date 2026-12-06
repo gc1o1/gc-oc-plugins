@@ -9,11 +9,10 @@ rendering uses external TeX and PDF tools (see Requirements).
 
 From the repository root, run `./install.sh latex` on Linux or in Git Bash
 on Windows. The installer copies the plugin to `~/.config/opencode/plugins/latex`
-and leaves existing files and the separate user options file untouched. It does
-not update an already installed plugin: to install a newer version, close
-OpenCode and move the existing `latex` plugin directory aside before rerunning
-the installer. Do not move or remove `plugin-options/latex.json` if you want to
-keep your settings.
+and replaces an installed copy when the local files differ; the separate user
+options file is not touched. Restart OpenCode afterwards so it reloads the
+plugin. Do not move or remove `plugin-options/latex.json` if you want to keep
+your settings.
 
 The default configuration uses `auto` for both commands. Install the external
 tools below and ensure they are on OpenCode's `PATH`, then restart OpenCode and
