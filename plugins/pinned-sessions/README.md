@@ -31,11 +31,13 @@ first.
   Sessions with unseen results carry an unread bullet (`•`, the tabs-bar
   notion: the session went idle after you last viewed it); pinned sessions
   show `F` in the switcher. A `ctrl+f` action pins/unpins the highlighted
-  session (no-op on project rows). An `alt+i` action copies the highlighted
-  session's ID to the terminal clipboard via OSC 52 (no-op on project rows);
+  session. An `alt+i` action copies the highlighted
+  session's ID to the terminal clipboard via OSC 52;
   the row stays selected so several IDs can be copied in one visit. A `ctrl+u`
   action marks/unmarks the highlighted session as having new things to see
   (the bullet lights in the switcher, the sidebar and the tabs bar together).
+  Workspaces live in a separate `ctrl+w` submenu (and `ctrl+w` there returns
+  to the session list), so directory rows never mix into the session filter.
   A `ctrl+d` action
   deletes the highlighted session outright (session plus children, its pin,
   and its visit stamp); an open switcher redraws at once with the row gone.
@@ -102,18 +104,21 @@ first.
   (42 columns), shown on the home route when the terminal is wider than 120
   columns.
 - **"Open" switcher dialog** (`ctrl+o`): a searchable select dialog (title
-  `Open`, placeholder `Search sessions and projects...`), widened to the
+  `Open`, placeholder `Search sessions...`), widened to the
   xlarge host size (116 columns). Each session row has a bullet/marker/pin
   gutter (`•` unseen, then `!`/`?`/`>`/`#`, then `F` when pinned), the title
   (middle-truncated), and a fixed 30-column right-hand info grid:
   `v<visit-age>  u<update-age>
   <repository>`, e.g. `v 5m  u 2h  app/py`; missing data renders as `-`.
-  Projects follow as a second section. The initial highlight stays on the
+  `ctrl+w` opens a separate Workspaces submenu (title `Workspaces`, placeholder
+  `Search workspaces...`) listing only project rows; selecting one opens that
+  workspace's home route, `ctrl+w` goes back to sessions, and `ctrl+o` closes
+  the switcher. The initial highlight stays on the
   first row (normally the session you are already in); `alt+left` handles
   stepping back through the visited path. The action bar lists `Unread`
   (`ctrl+u`), `Pin`
   (`ctrl+f`), `Copy ID` (`alt+i`), `Subagents` (`alt+s`), `Text search`
-  (`ctrl+s`), `Delete` (`ctrl+d`) and `Close` (`ctrl+o`). With the subagent
+  (`ctrl+s`), `Workspaces` (`ctrl+w`), `Delete` (`ctrl+d`) and `Close` (`ctrl+o`). With the subagent
   tree on, each parent row is followed by its direct children, indented and
   marked `>` (active) or `=` (completed); child rows are drawn in the theme's
   info color, so active and completed children stay distinguishable by their
@@ -146,12 +151,13 @@ first.
 | `alt+s` | Toggle the subagent tree in the switcher (command `session.subagents.toggle`; off by default) |
 | `alt+left` | Go back to the previously visited session (command `session.visited.previous`) |
 | `alt+right` | Go forward to the next visited session on the same path (command `session.visited.next`) |
-| `ctrl+f` | In the switcher: pin/unpin the highlighted session (no-op on project rows) |
+| `ctrl+f` | In the switcher: pin/unpin the highlighted session |
+| `ctrl+w` | In the switcher: open the Workspaces submenu; inside it, return to the session list |
 | `alt+s` | In the switcher: toggle the subagent tree (same command, dialog-scoped) |
-| `alt+i` | In the switcher: copy the highlighted session's ID to the terminal clipboard via OSC 52 (no-op on project rows) |
+| `alt+i` | In the switcher: copy the highlighted session's ID to the terminal clipboard via OSC 52 |
 | `ctrl+s` | In the switcher: open full-text session search (command `session.search.text`) |
-| `ctrl+u` | In the switcher: mark/unmark the highlighted session as having new things to see (no-op on project rows) |
-| `ctrl+d` | In the switcher: delete the highlighted session (no-op on project rows) |
+| `ctrl+u` | In the switcher: mark/unmark the highlighted session as having new things to see |
+| `ctrl+d` | In the switcher: delete the highlighted session |
 | `ctrl+o` | In the switcher: close it (same key, dialog-scoped) |
 | `ctrl+r` | In the search dialog: rebuild the in-memory index and refresh results |
 | `ctrl+s` | In the search dialog: close it (same key, dialog-scoped) |
