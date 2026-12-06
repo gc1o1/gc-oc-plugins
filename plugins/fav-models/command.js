@@ -478,10 +478,10 @@ export function createModelPicker(context, deps = {}) {
 
       let ladder = read();
       let total = ladder.entries.length;
-      if (!total) {
-        toast(context, "fav-models: the ladder is empty", TOAST_WARN);
-        return;
-      }
+
+      // A missing/empty ladder still opens the picker: the user can press `e`
+      // to open the ladder editor and add rungs by hand.  The dialog renders
+      // an empty list rather than hiding the whole surface.
 
       // A palette edit or a hand edit can change the file between two opens.
       // The cached applied row only means something for the ladder it was
@@ -506,7 +506,7 @@ export function createModelPicker(context, deps = {}) {
         base = lastIndex;
       }
 
-      let initial = pickerStart(ladder, base, delta);
+      let initial = total ? pickerStart(ladder, base, delta) : 0;
       if (initial < 0) return;
 
       // The dialog header shows the session's automatic-switching state, and
@@ -606,12 +606,11 @@ export function createModelPicker(context, deps = {}) {
           // showing stale options.
           ladder = read();
           total = ladder.entries.length;
-          if (!total) {
-            toast(context, "fav-models: the ladder is empty", TOAST_WARN);
-            return;
-          }
+          // An edit can leave the ladder empty (all rungs deleted).  Reopen
+          // the empty picker instead of refusing the UI; another `e` can
+          // reopen the editor.
           matched = findEntryIndex(ladder, currentModel(context, sessionID));
-          initial = pickerStart(ladder, matched, 0);
+          initial = total ? pickerStart(ladder, matched, 0) : 0;
           status = await fetchStatus();
           // The status read can yield long enough for the user to navigate or
           // switch sessions. Do not reopen the picker on the new screen.
