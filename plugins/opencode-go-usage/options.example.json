@@ -1,0 +1,5 @@
+{
+  "refreshMs": 60000,
+  "timeoutMs": 10000,
+  "modelsTtlMs": 21600000
+}
