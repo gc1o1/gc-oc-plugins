@@ -18,16 +18,20 @@ import {
   WINDOW_LABELS,
   barCells,
   compactUsageLine,
+  compareCatalogRows,
+  estimateRequestsPerMonth,
   fetchModels,
   fetchUsage,
+  formatCount,
   formatPercent,
   formatReset,
+  formatUSD,
   modelFlags,
   resolveGoKey,
   safeError,
   usageLevel,
 } from "./src/usage.mjs"
-import { buildActualModelRows, spendCell, toSpendRecords } from "./src/local-usage.mjs"
+import { GO_PROVIDER_IDS, buildActualModelRows, spendCell, toSpendRecords } from "./src/local-usage.mjs"
 
 const VIEWER_NAME = "go-usage.viewer"
 
@@ -114,19 +118,11 @@ function sidebarClick(action) {
 function GoSidebar(props) {
   const context = usePlugin()
   const colors = themeColors(context.theme)
-  const [width, setWidth] = createSignal(24)
+  const [width, setWidth] = createSignal(28)
   const [hover, setHover] = createSignal(false)
-  // Header clicks toggle the section (like the built-in Stats section); clicks
-  // on the meters still open the full-screen panel. Keep the two click guards
-  // separate so a header click never opens the panel and vice versa.
+  // A click anywhere on the one-row summary opens the full-screen panel.
   const openClick = sidebarClick(() => props.open())
-  const toggleCollapsed = () =>
-    props.updatePrefs((draft) => {
-      draft.collapsed = !draft.collapsed
-    })
-  const headerClick = sidebarClick(toggleCollapsed)
   const state = () => props.state()
-  const collapsed = () => Boolean(props.prefs?.collapsed)
   const level = createMemo(() => {
     let worst = null
     for (const key of WINDOWS) {
@@ -138,7 +134,7 @@ function GoSidebar(props) {
   const summary = createMemo(() => {
     if (state().loading) return "…"
     if (!state().keyPresent) return "connect Go credential"
-    if (state().error) return clip(state().error, Math.max(8, width() - 12))
+    if (state().error) return clip(state().error, Math.max(8, width() - 2))
     return compactUsageLine(state().usage)
   })
 
@@ -161,25 +157,13 @@ function GoSidebar(props) {
     h(
       "text",
       {
-        fg: () => (hover() ? colors.accent : colors.muted),
+        fg: () => (hover() ? colors.accent : levelColor(level(), colors)),
         wrapMode: "none",
         height: 1,
-        ...headerClick,
+        flexGrow: 1,
+        ...openClick,
       },
-      () => (collapsed() ? "\u25b8 Go usage" : "\u25be Go usage"),
-    ),
-    h(Show, { when: () => !collapsed() }, () =>
-      h(
-        "text",
-        {
-          fg: () => levelColor(level(), colors),
-          wrapMode: "none",
-          height: 1,
-          flexGrow: 1,
-          ...openClick,
-        },
-        () => clip(summary(), Math.max(8, width() - 12)),
-      ),
+      () => clip(summary(), Math.max(8, width() - 2)),
     ),
   )
 }
@@ -190,12 +174,89 @@ function GoViewer(props) {
   const [offset, setOffset] = createSignal(0)
   const panelWidth = createMemo(() => Math.max(48, Number(props.panel?.width ?? 0) || 96))
   const contentWidth = createMemo(() => Math.max(36, panelWidth() - 4))
-  const pageSize = createMemo(() => Math.max(6, (Number(context.renderer?.height ?? 0) || 36) - 13))
   const rows = createMemo(() => buildActualModelRows(props.local().records, props.models().models))
-  const maxOffset = createMemo(() => Math.max(0, rows().length - pageSize()))
+  // Keep the tables from stretching edge to edge on very wide terminals. The
+  // model name gets a capped column; the information columns then start near
+  // the middle and get the remaining space instead of being pushed right.
+  const tableWidth = createMemo(() => Math.min(contentWidth(), 108))
+  const tablePad = createMemo(() => Math.max(0, Math.floor((contentWidth() - tableWidth()) / 2)))
+  const tableIndent = () => " ".repeat(tablePad())
+  const nameWidth = createMemo(() => Math.max(22, Math.min(40, Math.round(tableWidth() * 0.36))))
+  const spendWidth = createMemo(() => Math.max(14, Math.floor((tableWidth() - nameWidth() - 11) / 3)))
+
+  const catalogRows = createMemo(() => {
+    const models = Array.isArray(props.models().models) ? props.models().models : []
+    const byID = new Map()
+    for (const model of models) {
+      const id = typeof model?.id === "string" ? model.id : ""
+      if (!id || byID.has(id)) continue
+      byID.set(id, model)
+    }
+    // Include Go models the user has actually used, even if missing from the catalogue.
+    for (const record of props.local().records ?? []) {
+      const id = typeof record?.modelID === "string" ? record.modelID : ""
+      if (!id || byID.has(id)) continue
+      if (!GO_PROVIDER_IDS.has(record?.providerID)) continue
+      byID.set(id, { id, name: id, go: {} })
+    }
+    return [...byID.values()]
+      .map((model) => {
+        const raw = model?.go?.monthly_usage?.go
+        const cap = Number(raw)
+        const monthly = raw == null || raw === "" || !Number.isFinite(cap) ? null : cap
+        const input = Number(model?.cost?.text?.input?.price)
+        const output = Number(model?.cost?.text?.output?.price)
+        return {
+          id: String(model?.id ?? ""),
+          name: String(model?.name ?? model?.id ?? "model"),
+          monthly,
+          requests: estimateRequestsPerMonth(monthly, input, output),
+          flags: modelFlags({
+            training: model?.go?.training === true,
+            zdr: model?.go?.zdr === true,
+            limitedRegions: model?.go?.limited_regions === true,
+            featured: model?.go?.featured === true,
+          }),
+        }
+      })
+      .sort(compareCatalogRows)
+  })
+  const reserved = createMemo(() => {
+    let lines = 14
+    if (props.state().error) lines += 1
+    if (!props.state().keyPresent && !props.state().loading) lines += 1
+    if (props.local().error) lines += 1
+    if (props.models().error) lines += 1
+    if (!rows().length) lines += 1
+    if (!catalogRows().length && !props.models().loading) lines += 1
+    return lines
+  })
+  const viewport = createMemo(() => Math.max(8, (Number(context.renderer?.height ?? 0) || 36) - reserved()))
+  // Split the available rows between the two lists, filling the screen when
+  // there are enough entries but never forcing a scroll when everything fits.
+  const actualPage = createMemo(() => {
+    const total = viewport()
+    const actual = rows().length
+    const catalog = catalogRows().length
+    if (!actual) return 0
+    if (!catalog) return Math.min(actual, total)
+    const wanted = Math.max(3, Math.floor(total / 3))
+    return Math.min(actual, Math.max(wanted, total - catalog))
+  })
+  const catalogPage = createMemo(() => Math.min(catalogRows().length, Math.max(0, viewport() - actualPage())))
+  const maxOffset = createMemo(() => Math.max(0, rows().length - actualPage()))
   const start = createMemo(() => Math.min(offset(), maxOffset()))
-  const visible = createMemo(() => rows().slice(start(), start() + pageSize()))
-  const nameWidth = createMemo(() => Math.max(18, contentWidth() - 52))
+  const visible = createMemo(() => rows().slice(start(), start() + actualPage()))
+  const [catalogOffset, setCatalogOffset] = createSignal(0)
+  const catalogMax = createMemo(() => Math.max(0, catalogRows().length - catalogPage()))
+  const catalogStart = createMemo(() => Math.min(catalogOffset(), catalogMax()))
+  const catalogVisible = createMemo(() => catalogRows().slice(catalogStart(), catalogStart() + catalogPage()))
+  const catalogNameWidth = createMemo(() => Math.max(24, Math.min(50, Math.round(tableWidth() * 0.45))))
+  const allowWidth = createMemo(() => (tableWidth() < 78 ? 10 : 12))
+  const requestWidth = createMemo(() => (tableWidth() < 78 ? 12 : 18))
+  createEffect(() => {
+    if (catalogOffset() > catalogMax()) setCatalogOffset(catalogMax())
+  })
 
   createEffect(() => {
     if (offset() > maxOffset()) setOffset(maxOffset())
@@ -210,25 +271,64 @@ function GoViewer(props) {
 
   const columns = () =>
     clip(
-      `${"Model".padEnd(nameWidth())} ${"5h use".padStart(14)} ${"wk use".padStart(14)} ${"mo use".padStart(14)}`,
+      `${tableIndent()}${"Model".padEnd(nameWidth())} ${"5h use".padStart(spendWidth())} ${"wk use".padStart(spendWidth())} ${"mo use".padStart(spendWidth())}`,
       contentWidth(),
     )
 
   const rowLine = (row) => {
+    const width = spendWidth()
     const cells = [
       clip(row.name, nameWidth()).padEnd(nameWidth()),
-      clip(spendCell(row.spent5h, row.runs5h, row.tokens5h), 14).padStart(14),
-      clip(spendCell(row.spentWeek, row.runsWeek, row.tokensWeek), 14).padStart(14),
-      clip(spendCell(row.spentMonth, row.runsMonth, row.tokensMonth), 14).padStart(14),
+      clip(spendCell(row.spent5h, row.runs5h, row.tokens5h, row.priced5h), width).padStart(width),
+      clip(spendCell(row.spentWeek, row.runsWeek, row.tokensWeek, row.pricedWeek), width).padStart(width),
+      clip(spendCell(row.spentMonth, row.runsMonth, row.tokensMonth, row.pricedMonth), width).padStart(width),
     ]
     const flags = modelFlags(row)
-    return clip(`${cells.join(" ")}${flags ? `  ${flags}` : ""}`, contentWidth())
+    return clip(`${tableIndent()}${cells.join(" ")}${flags ? `  ${flags}` : ""}`, contentWidth())
+  }
+
+  const catalogColumns = () =>
+    clip(
+      `${tableIndent()}${"Model".padEnd(catalogNameWidth())} ${"mo allow".padStart(allowWidth())} ${"est req/mo".padStart(requestWidth())}`,
+      contentWidth(),
+    )
+
+  const catalogLine = (row) => {
+    const allow = row.monthly == null ? "free" : formatUSD(row.monthly)
+    const req = row.monthly == null ? "—" : formatCount(row.requests)
+    const cells = [
+      clip(row.name, catalogNameWidth()).padEnd(catalogNameWidth()),
+      clip(allow, allowWidth()).padStart(allowWidth()),
+      clip(req, requestWidth()).padStart(requestWidth()),
+    ]
+    const flags = row.flags ? `  ${row.flags}` : ""
+    return clip(`${tableIndent()}${cells.join(" ")}${flags}`, contentWidth())
   }
 
   const footer = () => {
     const total = rows().length
-    const range = total ? `${start() + 1}-${Math.min(total, start() + pageSize())}/${total}` : "no models"
-    return clip(`esc close · r refresh · ↑/↓ or j/k scroll · ${range}`, contentWidth())
+    const range = total ? `${start() + 1}-${Math.min(total, start() + actualPage())}/${total}` : "no models"
+    const cTotal = catalogRows().length
+    const cRange = cTotal ? `${catalogStart() + 1}-${Math.min(cTotal, catalogStart() + catalogPage())}/${cTotal}` : "no models"
+    return clip(`esc close · r refresh · ↑/↓ actual · pgup/pgdn models · ${range} · models ${cRange}`, contentWidth())
+  }
+
+  const wheelDelta = (event) => {
+    const dir = event?.scroll?.direction ?? (event?.button === 4 ? "up" : event?.button === 5 ? "down" : null)
+    if (dir !== "up" && dir !== "down") return null
+    event?.preventDefault?.()
+    event?.stopPropagation?.()
+    return dir === "up" ? -3 : 3
+  }
+  const wheelActual = (event) => {
+    const delta = wheelDelta(event)
+    if (delta == null) return
+    setOffset((value) => Math.min(maxOffset(), Math.max(0, value + delta)))
+  }
+  const wheelCatalog = (event) => {
+    const delta = wheelDelta(event)
+    if (delta == null) return
+    setCatalogOffset((value) => Math.min(catalogMax(), Math.max(0, value + delta)))
   }
 
   const layer = context.keymap?.layer?.(() => ({
@@ -243,16 +343,16 @@ function GoViewer(props) {
       { id: "go-usage.viewer.refresh", title: "Refresh Go usage", bind: "r", run: () => props.refresh() },
       { id: "go-usage.viewer.up", title: "Scroll up", bind: "up", run: () => setOffset((value) => Math.max(0, value - 1)) },
       { id: "go-usage.viewer.down", title: "Scroll down", bind: "down", run: () => setOffset((value) => Math.min(maxOffset(), value + 1)) },
-      { id: "go-usage.viewer.up.j", title: "Scroll up (j)", bind: "k", run: () => setOffset((value) => Math.max(0, value - 1)) },
-      { id: "go-usage.viewer.down.j", title: "Scroll down (j)", bind: "j", run: () => setOffset((value) => Math.min(maxOffset(), value + 1)) },
+      { id: "go-usage.viewer.catalog.down", title: "Scroll models down", bind: "pagedown", run: () => setCatalogOffset((value) => Math.min(catalogMax(), value + catalogPage())) },
+      { id: "go-usage.viewer.catalog.up", title: "Scroll models up", bind: "pageup", run: () => setCatalogOffset((value) => Math.max(0, value - catalogPage())) },
     ],
     bindings: [
       "go-usage.viewer.close",
       "go-usage.viewer.refresh",
       "go-usage.viewer.up",
       "go-usage.viewer.down",
-      "go-usage.viewer.up.j",
-      "go-usage.viewer.down.j",
+      "go-usage.viewer.catalog.down",
+      "go-usage.viewer.catalog.up",
     ],
   }))
   if (typeof layer === "function") onCleanup(layer)
@@ -294,18 +394,34 @@ function GoViewer(props) {
     h(Show, { when: () => !props.state().keyPresent && !props.state().loading }, () =>
       h("text", { fg: colors.warning, wrapMode: "none", height: 1 }, "Connect an active Go credential (opencode or opencode-go) to show usage."),
     ),
-    h("text", { fg: colors.muted, wrapMode: "none", height: 1 }, "Cells show $ spent, or tokens when cost is zero; — means no activity in that window."),
+    h("text", { fg: colors.muted, wrapMode: "none", height: 1 }, "Dollar figures use recorded cost, or token counts × published prices when cost is zero."),
     h(Show, { when: () => Boolean(props.local().error) }, () =>
       h("text", { fg: colors.warning, wrapMode: "none", height: 1 }, () => clip(props.local().error, contentWidth())),
     ),
     h("text", { fg: colors.border, wrapMode: "none", height: 1 }, () => "─".repeat(Math.min(contentWidth(), 96))),
+    h("text", { fg: colors.muted, wrapMode: "none", height: 1 }, "Actual usage (local sessions)"),
     h("text", { fg: colors.muted, wrapMode: "none", height: 1 }, columns),
-    h(For, { each: visible }, (row) => h("text", { fg: colors.text, wrapMode: "none", height: 1 }, () => rowLine(row))),
-    h(Show, { when: () => !rows().length && !props.local().loading }, () =>
-      h("text", { fg: colors.muted, wrapMode: "none", height: 1 }, "No Go model usage recorded locally yet."),
+    h(
+      "box",
+      { flexDirection: "column", onMouseScroll: wheelActual },
+      h(For, { each: visible }, (row) => h("text", { fg: colors.text, wrapMode: "none", height: 1 }, () => rowLine(row))),
+      h(Show, { when: () => !rows().length && !props.local().loading }, () =>
+        h("text", { fg: colors.muted, wrapMode: "none", height: 1 }, "No Go model usage recorded locally yet."),
+      ),
+      h(Show, { when: () => props.local().loading }, () =>
+        h("text", { fg: colors.muted, wrapMode: "none", height: 1 }, "Loading local usage…"),
+      ),
     ),
-    h(Show, { when: () => props.local().loading }, () =>
-      h("text", { fg: colors.muted, wrapMode: "none", height: 1 }, "Loading local usage…"),
+    h("text", { fg: colors.border, wrapMode: "none", height: 1 }, () => "─".repeat(Math.min(contentWidth(), 96))),
+    h("text", { fg: colors.muted, wrapMode: "none", height: 1 }, "All Go models, most est. requests/mo first (10k in + 2k out per request)"),
+    h("text", { fg: colors.muted, wrapMode: "none", height: 1 }, catalogColumns),
+    h(
+      "box",
+      { flexDirection: "column", onMouseScroll: wheelCatalog },
+      h(For, { each: catalogVisible }, (row) => h("text", { fg: colors.text, wrapMode: "none", height: 1 }, () => catalogLine(row))),
+      h(Show, { when: () => !catalogRows().length && !props.models().loading }, () =>
+        h("text", { fg: colors.muted, wrapMode: "none", height: 1 }, "Model catalogue unavailable."),
+      ),
     ),
     h(Show, { when: () => Boolean(props.models().error) }, () =>
       h("text", { fg: colors.error, wrapMode: "none", height: 1 }, () => clip(props.models().error, contentWidth())),
@@ -318,7 +434,6 @@ export default Plugin.define({
   id: "go-usage",
   async setup(context) {
     const options = resolveOptions(context.options ?? {})
-    const [prefs, updatePrefs] = context.storage.store("prefs", { initial: { collapsed: false } })
     const [state, setState] = createSignal({ usage: null, error: null, loading: true, updatedAt: 0, keyPresent: false })
     const [modelState, setModelState] = createSignal({ models: [], error: null, loading: true })
     const [localState, setLocalState] = createSignal({ records: [], error: null, loading: true })
@@ -419,7 +534,7 @@ export default Plugin.define({
 
     const offSidebar = context.ui.slot({
       append: "sidebar.content",
-      render: () => jsx(GoSidebar, { state, open: openViewer, prefs, updatePrefs }),
+      render: () => jsx(GoSidebar, { state, open: openViewer }),
     })
     const offPanel = context.ui.slot({
       append: "session.panel",

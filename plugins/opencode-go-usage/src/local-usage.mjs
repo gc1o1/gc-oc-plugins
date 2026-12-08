@@ -11,6 +11,62 @@ export const GO_PROVIDER_IDS = new Set(["opencode-go"])
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
+const DETAIL_FIELDS = ["input", "output", "reasoning", "cacheRead", "cacheWrite"]
+
+export function emptyDetail() {
+  const detail = {}
+  for (const field of DETAIL_FIELDS) detail[field] = 0
+  return detail
+}
+
+function numeric(value) {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
+}
+
+function cacheWritePrice(value) {
+  if (value == null) return null
+  if (typeof value === "object") {
+    const duration = (key) => {
+      const match = /^(\d+)(m|h|d)$/.exec(String(key))
+      if (!match) return Number.MAX_SAFE_INTEGER
+      const unit = { m: 60_000, h: HOUR, d: DAY }[match[2]]
+      return Number(match[1]) * unit
+    }
+    const entries = Object.entries(value).sort((a, b) => duration(a[0]) - duration(b[0]))
+    return entries.length ? numeric(entries[0][1]) : null
+  }
+  return numeric(value)
+}
+
+/** Base prices from the public Go model catalogue, in USD per 1M tokens. */
+export function readCatalogPrice(model) {
+  const text = model?.cost?.text
+  return {
+    input: numeric(text?.input?.price),
+    output: numeric(text?.output?.price),
+    cacheRead: numeric(text?.input?.cache?.read),
+    cacheWrite: cacheWritePrice(text?.input?.cache?.write),
+  }
+}
+
+/** Estimate dollars from a token breakdown using base catalogue prices. */
+export function estimateCost(detail, price) {
+  if (!detail || !price) return null
+  const hasPrice = Object.values(price).some((value) => value != null)
+  if (!hasPrice) return null
+  const at = (tokens, perMillion) => {
+    const count = Number(tokens)
+    return count > 0 && perMillion != null ? count / 1_000_000 * perMillion : 0
+  }
+  return (
+    at(detail.input, price.input) +
+    at(detail.output, price.output) +
+    at(detail.reasoning, price.output ?? price.input) +
+    at(detail.cacheRead, price.cacheRead ?? price.input) +
+    at(detail.cacheWrite, price.cacheWrite ?? price.input)
+  )
+}
 
 export function windowStarts(now = Date.now()) {
   const weekly = new Date(now)
@@ -43,12 +99,19 @@ export function toSpendRecords(sessions) {
     if (!modelID || !Number.isFinite(cost) || !Number.isFinite(time) || time <= 0) continue
     const t = session.tokens ?? {}
     const cache = t.cache ?? {}
-    const tokens = ["input", "output", "reasoning", "read", "write"].reduce((sum, key) => {
-      const value = key === "read" || key === "write" ? cache[key] : t[key]
-      const number = Number(value)
-      return Number.isFinite(number) ? sum + number : sum
-    }, 0)
-    records.push({ modelID, providerID, cost, time, tokens })
+    const number = (value) => {
+      const parsed = Number(value)
+      return Number.isFinite(parsed) ? parsed : 0
+    }
+    const detail = {
+      input: number(t.input),
+      output: number(t.output),
+      reasoning: number(t.reasoning),
+      cacheRead: number(cache.read),
+      cacheWrite: number(cache.write),
+    }
+    const tokens = Object.values(detail).reduce((sum, value) => sum + value, 0)
+    records.push({ modelID, providerID, cost, time, tokens, detail })
   }
   return records
 }
@@ -60,9 +123,9 @@ export function toSpendRecords(sessions) {
 export function aggregateSpend(records, now = Date.now(), knownIDs = null) {
   const starts = windowStarts(now)
   const buckets = {
-    rolling: { spend: new Map(), tokens: new Map(), count: new Map() },
-    weekly: { spend: new Map(), tokens: new Map(), count: new Map() },
-    monthly: { spend: new Map(), tokens: new Map(), count: new Map() },
+    rolling: { spend: new Map(), tokens: new Map(), detail: new Map(), count: new Map() },
+    weekly: { spend: new Map(), tokens: new Map(), detail: new Map(), count: new Map() },
+    monthly: { spend: new Map(), tokens: new Map(), detail: new Map(), count: new Map() },
   }
 
   for (const record of records) {
@@ -80,6 +143,11 @@ export function aggregateSpend(records, now = Date.now(), knownIDs = null) {
       bucket.spend.set(record.modelID, (bucket.spend.get(record.modelID) ?? 0) + cost)
       bucket.tokens.set(record.modelID, (bucket.tokens.get(record.modelID) ?? 0) + tokens)
       bucket.count.set(record.modelID, (bucket.count.get(record.modelID) ?? 0) + 1)
+      const detail = bucket.detail.get(record.modelID) ?? emptyDetail()
+      for (const field of DETAIL_FIELDS) {
+        detail[field] += Number(record.detail?.[field]) || 0
+      }
+      bucket.detail.set(record.modelID, detail)
     }
   }
   return buckets
@@ -112,12 +180,31 @@ export function buildActualModelRows(records, models = [], now = Date.now()) {
     ) {
       continue
     }
+    const price = readCatalogPrice(model)
+    const amount = (window) => {
+      const recorded = value(window, "spend")
+      const estimate = estimateCost(buckets[window].detail.get(id) ?? emptyDetail(), price)
+      return {
+        spent: recorded > 0 ? recorded : estimate ?? 0,
+        priced: recorded > 0 || estimate != null,
+        estimate,
+      }
+    }
+    const rolling = amount("rolling")
+    const weekly = amount("weekly")
+    const monthly = amount("monthly")
     rows.push({
       id,
       name: model?.name || id,
-      spent5h: value("rolling", "spend"),
-      spentWeek: value("weekly", "spend"),
-      spentMonth: value("monthly", "spend"),
+      spent5h: rolling.spent,
+      spentWeek: weekly.spent,
+      spentMonth: monthly.spent,
+      est5h: rolling.estimate,
+      estWeek: weekly.estimate,
+      estMonth: monthly.estimate,
+      priced5h: rolling.priced,
+      pricedWeek: weekly.priced,
+      pricedMonth: monthly.priced,
       tokens5h: value("rolling", "tokens"),
       tokensWeek: value("weekly", "tokens"),
       tokensMonth: value("monthly", "tokens"),
@@ -160,15 +247,14 @@ export function formatTokens(value) {
 }
 
 /**
- * A window cell: `—` for no activity, otherwise actual cost when recorded,
- * otherwise the recorded token count. Go subscription sessions have no local
- * dollar cost, so token counts are the meaningful usage signal there.
+ * A window cell: `—` for no activity, otherwise dollars when recorded or
+ * estimated from published prices, otherwise the recorded token count.
  */
-export function spendCell(spent, runs, tokens = 0) {
+export function spendCell(spent, runs, tokens = 0, priced = false) {
   if (!runs) return "—"
   const cost = Number(spent) || 0
   const count = Number(tokens) || 0
-  if (cost > 0) return formatCost(cost)
+  if (priced || cost > 0) return formatCost(cost)
   if (count > 0) return `${formatTokens(count)} tok`
   return "0"
 }

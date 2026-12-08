@@ -21,6 +21,7 @@ export const WINDOW_LABELS = { rolling: "5h", weekly: "wk", monthly: "mo" }
 // used to convert a shared-dollar cap into an exclusive-use estimate.
 export const WINDOW_FRACTIONS = { rolling: 0.2, weekly: 0.5, monthly: 1 }
 export const PLANS = ["go", "go-plus", "go-teams"]
+export const REFERENCE_REQUEST = { inputTokens: 10_000, outputTokens: 2_000 }
 
 export function clampPercent(value) {
   if (value == null || value === "") return null
@@ -155,7 +156,14 @@ export async function fetchUsage(key, { fetchImpl, signal, url = USAGE_URL, time
 /** Fetch the public model catalogue (no credential involved). */
 export async function fetchModels({ fetchImpl, signal, url = MODELS_URL, timeoutMs = 10000 } = {}) {
   const payload = await requestJson(url, { fetchImpl, signal, timeoutMs, headers: { Accept: "application/json" } })
-  return Array.isArray(payload?.data) ? payload.data : []
+  const list = Array.isArray(payload?.data)
+    ? payload.data
+    : Array.isArray(payload?.models)
+      ? payload.models
+      : Array.isArray(payload)
+        ? payload
+        : []
+  return list.filter((model) => model && typeof model === "object" && typeof model.id === "string")
 }
 
 export function formatPercent(percent) {
@@ -214,6 +222,39 @@ export function formatUsageCell(used, percent) {
   return `${formatUSDCompact(used)}/${formatPercent(percent)}`
 }
 
+export function estimateRequestsPerMonth(cap, inputPrice, outputPrice, ref = REFERENCE_REQUEST) {
+  const budget = Number(cap)
+  if (!Number.isFinite(budget) || budget <= 0) return null
+  const inPrice = Number(inputPrice)
+  const outPrice = Number(outputPrice)
+  if (!Number.isFinite(inPrice) || !Number.isFinite(outPrice)) return null
+  const perRequest = (ref.inputTokens / 1_000_000) * inPrice + (ref.outputTokens / 1_000_000) * outPrice
+  if (!Number.isFinite(perRequest) || perRequest <= 0) return null
+  return budget / perRequest
+}
+
+/**
+ * Rank catalogue rows by estimated requests per month, most first. Rows with
+ * no meaningful estimate (free or unpriced) go last; ties are alphabetical.
+ */
+export function compareCatalogRows(a, b) {
+  const ar = Number.isFinite(a?.requests) ? a.requests : null
+  const br = Number.isFinite(b?.requests) ? b.requests : null
+  if (ar == null && br == null) return String(a?.name ?? "").localeCompare(String(b?.name ?? ""))
+  if (ar == null) return 1
+  if (br == null) return -1
+  if (ar !== br) return br - ar
+  return String(a?.name ?? "").localeCompare(String(b?.name ?? ""))
+}
+
+export function formatCount(value) {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n < 0) return "—"
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 10_000 ? 0 : 1)}k`
+  return String(Math.round(n))
+}
+
 export function sidebarLines(usage) {
   return WINDOWS.map((key) => {
     const meter = usage?.[key]
@@ -226,9 +267,22 @@ export function sidebarLines(usage) {
   })
 }
 
-/** One-row sidebar summary, e.g. `5h:1% wk:2% mo:2%`. */
+/** One-row sidebar summary, e.g. `5h:1% wk:9.5% mo:12%`. */
 export function compactUsageLine(usage) {
-  return WINDOWS.map((key) => `${WINDOW_LABELS[key]}:${formatPercent(usage?.[key]?.percent)}`).join(" ")
+  return WINDOWS.map((key) => `${WINDOW_LABELS[key]}:${compactPercent(usage?.[key]?.percent)}`).join(" ")
+}
+
+/**
+ * Sidebar percentages below 10% show up to two decimals, but trailing zeros are
+ * trimmed. The API reports whole percentages, so a value of 2 is shown as `2%`,
+ * not the misleading `2.00%`; fractional values are kept if the API ever sends
+ * them. Values at 10% and above stay whole, as before.
+ */
+export function compactPercent(percent) {
+  const value = clampPercent(percent)
+  if (value == null) return "—"
+  if (value >= 10) return `${Math.round(value)}%`
+  return `${Number(value.toFixed(2))}%`
 }
 
 /** Turn the public catalogue into full-screen rows for the selected plan. */

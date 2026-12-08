@@ -21,17 +21,14 @@ test("TUI registers the sidebar inset, full-screen panel and slash command", () 
   assert.match(source, /local:\s*localState/)
 })
 
-test("sidebar header collapses the inset and remembers the choice", () => {
+test("sidebar shows one clickable summary row without collapse state", () => {
   const source = read("tui.js")
-  assert.match(source, /context\.storage\.store\(["']prefs["']/)
-  assert.match(source, /initial:\s*\{\s*collapsed:\s*false\s*\}/)
-  assert.match(source, /draft\.collapsed\s*=\s*!draft\.collapsed/)
-  assert.ok(source.includes("\\u25b8 Go usage"), "collapsed chevron")
-  assert.ok(source.includes("\\u25be Go usage"), "expanded chevron")
+  assert.doesNotMatch(source, /context\.storage\.store/)
+  assert.doesNotMatch(source, /collapsed/)
   assert.match(source, /height:\s*1/)
   assert.ok(source.includes("compactUsageLine"), "one-row summary")
-  assert.match(source, /\.\.\.headerClick/)
   assert.match(source, /\.\.\.openClick/)
+  assert.match(source, /clip\(summary\(\), Math\.max\(8, width\(\) - 2\)\)/, "summary uses the full row width")
 })
 
 test("package is self-contained with the repo's V2 shape", () => {

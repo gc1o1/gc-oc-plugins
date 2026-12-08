@@ -5,6 +5,7 @@ import {
   barCells,
   buildModelRows,
   compactUsageLine,
+  compareCatalogRows,
   fetchUsage,
   formatPercent,
   formatReset,
@@ -19,8 +20,10 @@ import {
 import { resolveOptions } from "../src/options.mjs"
 import {
   buildActualModelRows,
+  estimateCost,
   formatCost,
   formatTokens,
+  readCatalogPrice,
   spendCell,
   toSpendRecords,
   windowStarts,
@@ -83,6 +86,25 @@ test("sidebar lines and levels are compact", () => {
   assert.deepEqual(lines.map((line) => line.key), ["rolling", "weekly", "monthly"])
   assert.match(lines[0].text, /^5h\s+14%\s+█/)
   assert.equal(compactUsageLine(usage), "5h:14% wk:28% mo:56%")
+  assert.equal(
+    compactUsageLine({ rolling: { percent: 1.234 }, weekly: { percent: 9.5 }, monthly: { percent: 12.6 } }),
+    "5h:1.23% wk:9.5% mo:13%",
+  )
+  // The Go API sends whole percentages; do not add false precision to them.
+  assert.equal(
+    compactUsageLine({ rolling: { percent: 0 }, weekly: { percent: 2 }, monthly: { percent: 2 } }),
+    "5h:0% wk:2% mo:2%",
+  )
+  // 100.00% on every meter: the display keeps whole percentages at 10% and up.
+  const full = compactUsageLine({
+    rolling: { percent: 100.0 },
+    weekly: { percent: 100.0 },
+    monthly: { percent: 100.0 },
+  })
+  assert.equal(full, "5h:100% wk:100% mo:100%")
+  // The narrowest sidebar is 28 columns with 2 columns of padding; the summary
+  // must fit without cropping the monthly value from the right.
+  assert.ok(full.length <= 28 - 2, `summary ${JSON.stringify(full)} must fit in 26 columns`)
   assert.equal(usageLevel(94), "limit")
   assert.equal(usageLevel(80), "high")
   assert.equal(usageLevel(14), "low")
@@ -127,6 +149,18 @@ test("model rows use one shared allowance with exclusive-use estimates", () => {
   assert.equal(formatUSD(rows[1].cap), "free")
 })
 
+test("catalogue rows are ranked by estimated requests per month", () => {
+  const rows = [
+    { name: "Free", requests: null },
+    { name: "Low", requests: 120 },
+    { name: "High", requests: 9_000 },
+    { name: "Tie B", requests: 400 },
+    { name: "Tie A", requests: 400 },
+  ]
+  const sorted = [...rows].sort(compareCatalogRows).map((row) => row.name)
+  assert.deepEqual(sorted, ["High", "Tie A", "Tie B", "Low", "Free"])
+})
+
 test("reset strings and errors stay generic", () => {
   assert.equal(formatReset(null), "—")
   assert.equal(formatReset(Date.parse("2026-12-07T12:00:00.000Z"), Date.parse("2026-12-07T11:30:00.000Z")), "30m")
@@ -158,7 +192,14 @@ test("local records keep only model, cost and time", () => {
     { cost: 5, model: { id: "model-b" }, time: {} },
   ])
   assert.deepEqual(records, [
-    { modelID: "model-a", providerID: "opencode-go", cost: 1.25, time: 1_000, tokens: 1_150 },
+    {
+      modelID: "model-a",
+      providerID: "opencode-go",
+      cost: 1.25,
+      time: 1_000,
+      tokens: 1_150,
+      detail: { input: 800, output: 200, reasoning: 0, cacheRead: 100, cacheWrite: 50 },
+    },
   ])
   assert.equal(JSON.stringify(records).includes("private title"), false)
 })
@@ -204,8 +245,56 @@ test("actual spend table includes only models with recorded activity", () => {
   assert.equal(c.spent5h, 0)
   assert.equal(c.runs5h, 1)
   assert.equal(c.tokens5h, 1_200)
-  assert.equal(spendCell(c.spent5h, c.runs5h, c.tokens5h), "1.2k tok")
+  assert.equal(c.priced5h, false)
+  assert.equal(spendCell(c.spent5h, c.runs5h, c.tokens5h, c.priced5h), "1.2k tok")
   assert.equal(spendCell(0, 0, 0), "—")
+})
+
+test("zero-cost token sessions show estimated dollars when catalogue price exists", () => {
+  const now = Date.parse("2026-12-07T12:00:00.000Z")
+  const models = [
+    {
+      id: "model-priced",
+      name: "Priced",
+      cost: { text: { input: { price: 0.15, cache: { read: 0.003 } }, output: { price: 0.6 } } },
+    },
+  ]
+  const sessions = [
+    {
+      cost: 0,
+      tokens: { input: 1_000, output: 200, reasoning: 100, cache: { read: 0, write: 0 } },
+      model: { id: "model-priced", providerID: "opencode-go" },
+      time: { created: Date.parse("2026-12-07T11:30:00.000Z") },
+    },
+  ]
+  const rows = buildActualModelRows(toSpendRecords(sessions), models, now)
+  const row = rows[0]
+  assert.equal(row.priced5h, true)
+  assert.equal(Number(row.spent5h.toFixed(8)), 0.00033)
+  assert.equal(spendCell(row.spent5h, row.runs5h, row.tokens5h, row.priced5h), "0.03¢")
+  assert.equal(row.runs5h, 1)
+  assert.equal(row.tokens5h, 1_300)
+})
+
+test("catalogue prices read base per-million token rates", () => {
+  const price = readCatalogPrice({
+    cost: {
+      text: {
+        input: { price: 0.15, cache: { read: 0.003, write: { "30m": 0.25, "12h": 0.5 } } },
+        output: { price: 0.6 },
+      },
+    },
+  })
+  assert.deepEqual(price, { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0.25 })
+  assert.equal(readCatalogPrice({ cost: { text: { input: { price: 1 }, output: { price: 2 } } } }).cacheWrite, null)
+})
+
+test("estimated cost uses token counts when local session cost is zero", () => {
+  const detail = { input: 1_000, output: 200, reasoning: 100, cacheRead: 0, cacheWrite: 0 }
+  const price = { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0.25 }
+  // 1000/1M*0.15 + 200/1M*0.6 + 100/1M*0.6 = 0.00033
+  assert.equal(Number(estimateCost(detail, price).toFixed(8)), 0.00033)
+  assert.equal(estimateCost(detail, {}), null)
 })
 
 test("small costs are shown in cents and token counts are compact", () => {
@@ -214,4 +303,5 @@ test("small costs are shown in cents and token counts are compact", () => {
   assert.equal(formatTokens(1_234), "1.2k")
   assert.equal(formatTokens(2_500_000), "2.5M")
   assert.equal(spendCell(0.0042, 1, 30), "0.42¢")
+  assert.equal(spendCell(0, 1, 1_200, true), "$0.00")
 })
