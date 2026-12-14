@@ -60,12 +60,12 @@ def main():
 import {writeFileSync} from "node:fs";
 import {SchedRpc} from ''' + json.dumps(str(PLUGIN / "shared.js")) + ''';
 export default {id:"scheduler-footer-probe",setup(ctx){
- let seeded=false; let dispatched=false; let ticks=0;
+ let seeded=false; let dispatched=false; let ticks=0; let preSeed=null; let locNow=null;
  const errs={};
  const timer=setInterval(async()=>{
   ticks++;
   try{
-   if(!seeded){
+   if(!seeded && preSeed){
     const rpc=ctx.client.rpc(SchedRpc);
     await rpc.add({sessionID:"ses_probe",prompt:"Alert emails",when:"MANUAL"});
     seeded=true;
@@ -86,10 +86,12 @@ export default {id:"scheduler-footer-probe",setup(ctx){
      let box={x:null,y:null,w:null,h:null};
      try{box={x:r.x,y:r.y,w:r.width,h:r.height}}catch{}
      nodes.push({t,...box});
+     try{if(r.id==="prompt.footer.location")locNow={x:r.x,y:r.y}}catch{}
     }
     try{stack.push(...r.getChildren())}catch{}
    }
-   writeFileSync(''' + json.dumps(str(STATE)) + ''',JSON.stringify({ticks,seeded,dispatched,errs,texts,nodes}));
+   if(!seeded && !preSeed && locNow)preSeed={x:locNow.x,y:locNow.y,emptyOnRow:nodes.filter(nd=>nd.t===""&&nd.y===locNow.y).length,badgeTexts:nodes.filter(nd=>nd.t.indexOf("⏱")===0).map(nd=>nd.t)};
+   writeFileSync(''' + json.dumps(str(STATE)) + ''',JSON.stringify({ticks,seeded,dispatched,errs,texts,nodes,preSeed,locNow}));
   }catch(e){errs.last=String(e&&e.message||e)}
  },100);
  return ()=>{clearInterval(timer)};
@@ -154,6 +156,16 @@ export default {id:"scheduler-footer-probe",setup(ctx){
         return stream.count(marker.encode())
 
     try:
+        # Empty-badge geometry (real plugin, before seeding any schedule):
+        # with nothing scheduled the badge slot renders null, so no empty
+        # text node sits on the footer-location row and the built-in
+        # location text is not shifted right by a phantom badge.
+        pre = wait(lambda s: s.get("preSeed"), "pre-seed footer geometry")
+        assert pre["preSeed"]["emptyOnRow"] == 0, pre["preSeed"]
+        assert not pre["preSeed"]["badgeTexts"], pre["preSeed"]
+        shown = wait(lambda s: s.get("locNow") and any(n["t"].startswith("⏱") for n in s["nodes"]),
+                      "shown badge footer geometry")
+        assert shown["locNow"]["x"] > pre["preSeed"]["x"], (pre["preSeed"], shown["locNow"])
         wait(lambda s: s["dispatched"], "sched.open dispatch")
         state = wait(lambda s: all(any(n["t"] == hint for n in s["nodes"]) for hint in HINTS),
                      "picker footer hints in the element tree")

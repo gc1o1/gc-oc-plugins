@@ -15,7 +15,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { MODEL_ROW_KEY, SETTING_FIELDS, applyCompletionModelChoice, completionEffortChoices, completionModelRowFor, completionModelRows, isModelRow, modelRef, settingsRows } from "../shared.js"
+import { MODEL_ROW_KEY, SETTING_FIELDS, SHOW_CHIP_ROW_KEY, TRIGGER_KEY_ROW_KEY, applyCompletionModelChoice, completionEffortChoices, completionModelRowFor, completionModelRows, isModelRow, isShowChipRow, isTriggerKeyRow, modelRef, settingsRows } from "../shared.js"
 import { userOptionsPath, writeOptionsFile } from "../config.js"
 
 // Every test runs against its own XDG tree; no default HOME or config path is
@@ -82,6 +82,8 @@ test("applyCompletionModelChoice preserves every other key and deletes the varia
     maxSuffix: 120,
     contextChars: 3000,
     enabled: false,
+    showStatusChip: true,
+    triggerKey: "alt+x",
     custom: { keep: true },
   }
   // No variant arg (or an empty one) is the default: no variant key is written.
@@ -120,11 +122,28 @@ test("settingsRows puts a visible Model / effort row above the numeric fields", 
   assert.equal(rows[0].label, "Model / effort")
   assert.equal(isModelRow(rows[0]), true)
   // The numeric fields follow, unchanged and in their original order.
-  assert.deepEqual(rows.slice(1), SETTING_FIELDS)
+  assert.deepEqual(rows.slice(1, 5), SETTING_FIELDS)
   assert.equal(SETTING_FIELDS.length, 4, "the model row is not a numeric setting")
   assert.equal(rows.slice(1).every((r) => !isModelRow(r)), true)
   assert.equal(isModelRow(undefined), false)
   assert.equal(isModelRow({ key: "timeoutMs" }), false)
+  // Then the footer-chip toggle and trigger-key pseudo-rows.
+  assert.equal(rows[5].key, SHOW_CHIP_ROW_KEY)
+  assert.equal(rows[5].label, "Footer AC chip")
+  assert.equal(isShowChipRow(rows[5]), true)
+  assert.equal(rows[6].key, TRIGGER_KEY_ROW_KEY)
+  assert.equal(rows[6].label, "Trigger key")
+  assert.equal(isTriggerKeyRow(rows[6]), true)
+  assert.equal(rows.length, 7)
+  // Each predicate is true only for its own row.
+  for (const fn of [isShowChipRow, isTriggerKeyRow]) {
+    assert.equal(fn(rows[0]), false)
+    assert.equal(fn(rows[1]), false)
+  }
+  assert.equal(isShowChipRow(rows[6]), false)
+  assert.equal(isTriggerKeyRow(rows[5]), false)
+  assert.equal(isShowChipRow(undefined), false)
+  assert.equal(isTriggerKeyRow(undefined), false)
 })
 
 test("completionEffortChoices lists default first then named variants", () => {

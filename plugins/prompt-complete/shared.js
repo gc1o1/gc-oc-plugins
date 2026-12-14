@@ -1,12 +1,16 @@
+export const DEFAULT_TRIGGER_KEY = "alt+c"
+
 export const DEFAULTS = Object.freeze({
   enabled: true,
   timeoutMs: 10000,
   maxChars: 4000,
   maxSuffix: 240,
   contextChars: 2000,
+  showStatusChip: false,
+  triggerKey: DEFAULT_TRIGGER_KEY,
 })
 
-// Alt+C proposes this many continuation candidates in one request.
+// The default trigger key proposes this many continuation candidates in one request.
 export const CANDIDATES = 5
 
 // Tuning fields edited by the settings dialog. The bounds are the single
@@ -25,14 +29,104 @@ export const SETTING_FIELDS = Object.freeze([
 export const MODEL_ROW_KEY = "__model__"
 export const MODEL_ROW = Object.freeze({ key: MODEL_ROW_KEY, label: "Model / effort" })
 
+export const SHOW_CHIP_ROW_KEY = "__showStatusChip__"
+export const SHOW_CHIP_ROW = Object.freeze({ key: SHOW_CHIP_ROW_KEY, label: "Footer AC chip" })
+
+export const TRIGGER_KEY_ROW_KEY = "__triggerKey__"
+export const TRIGGER_KEY_ROW = Object.freeze({ key: TRIGGER_KEY_ROW_KEY, label: "Trigger key" })
+
 // Display rows for the settings dialog: the model/effort row first, then the
-// numeric tuning fields. Pure so tests can assert placement and labels.
+// numeric tuning fields, then the footer-chip toggle and trigger-key rows.
+// Pure so tests can assert placement and labels.
 export function settingsRows() {
-  return [MODEL_ROW, ...SETTING_FIELDS]
+  return [MODEL_ROW, ...SETTING_FIELDS, SHOW_CHIP_ROW, TRIGGER_KEY_ROW]
 }
 
 export function isModelRow(row) {
   return row?.key === MODEL_ROW_KEY
+}
+
+export function isShowChipRow(row) {
+  return row?.key === SHOW_CHIP_ROW_KEY
+}
+
+export function isTriggerKeyRow(row) {
+  return row?.key === TRIGGER_KEY_ROW_KEY
+}
+
+// ---- safe trigger keys ----------------------------------------------------
+// A trigger key is registered in a global keymap layer, so it must not swallow
+// ordinary typing. Only F-keys, modified keys and <leader> sequences are safe
+// (same rule as the buttons plugin), and interrupt/enter/tab/backspace/escape
+// aliases must never become the trigger.
+const MODIFIED_KEY_RE = /^(ctrl|alt|shift|meta|super)\+.+/i
+const FUNCTION_KEY_RE = /^f([1-9]|1[0-9]|2[0-4])$/i
+const LEADER_KEY_RE = /^<leader>.+/i
+const BLOCKED_TRIGGER_KEYS = new Set(["ctrl+c", "ctrl+m", "ctrl+i", "ctrl+h", "ctrl+["])
+
+export function isSafeTriggerKey(key) {
+  if (typeof key !== "string") return false
+  const s = key.trim()
+  if (!s) return false
+  const alternatives = s.split(",").map((part) => part.trim())
+  if (!alternatives.length || alternatives.some((part) => !part)) return false
+  return alternatives.every((part) => {
+    if (BLOCKED_TRIGGER_KEYS.has(part.toLowerCase())) return false
+    return FUNCTION_KEY_RE.test(part) || MODIFIED_KEY_RE.test(part) || LEADER_KEY_RE.test(part)
+  })
+}
+
+export function normalizeTriggerKey(value) {
+  if (typeof value !== "string") return DEFAULT_TRIGGER_KEY
+  const s = value.trim().toLowerCase()
+  if (!s) return ""
+  if (s === "off" || s === "none") return ""
+  if (!isSafeTriggerKey(s)) return DEFAULT_TRIGGER_KEY
+  return s.split(",").map((part) => part.trim()).join(",")
+}
+
+export function triggerKeyValue(text) {
+  if (typeof text !== "string") return null
+  const trimmed = text.trim()
+  if (!trimmed) return null
+  const lower = trimmed.toLowerCase()
+  if (lower === "off" || lower === "none") return ""
+  if (!isSafeTriggerKey(trimmed)) return null
+  return lower.split(",").map((part) => part.trim()).join(",")
+}
+
+export function showChipValue(text) {
+  if (typeof text !== "string") return null
+  const s = text.trim().toLowerCase()
+  if (["on", "true", "yes", "y", "1"].includes(s)) return true
+  if (["off", "false", "no", "n", "0", "hide"].includes(s)) return false
+  return null
+}
+
+const MODIFIER_NAMES = { ctrl: "Ctrl", alt: "Alt", shift: "Shift", meta: "Meta", super: "Super" }
+
+function formatOneTriggerKey(part) {
+  const lower = part.toLowerCase()
+  if (/^f([1-9]|1[0-9]|2[0-4])$/.test(lower)) return lower.toUpperCase()
+  if (lower.startsWith("<leader>")) {
+    const rest = part.slice("<leader>".length)
+    return "<leader>" + (rest.length === 1 ? rest.toUpperCase() : rest)
+  }
+  const plus = lower.indexOf("+")
+  if (plus > 0) {
+    const mod = lower.slice(0, plus)
+    const rest = part.slice(plus + 1)
+    const modName = MODIFIER_NAMES[mod] ?? mod
+    const restFormatted = rest.length === 1 ? rest.toUpperCase() : rest
+    return `${modName}+${restFormatted}`
+  }
+  return part
+}
+
+export function formatTriggerKey(value) {
+  const normalized = normalizeTriggerKey(value)
+  if (!normalized) return ""
+  return normalized.split(",").map((part) => formatOneTriggerKey(part.trim())).join(", ")
 }
 
 // Tuning keys of older revisions (automatic mode and its idle tuning, the
@@ -45,6 +139,8 @@ export function settings(input = {}) {
     out[key] = Number.isFinite(input[key]) ? Math.round(Math.min(max, Math.max(min, input[key]))) : DEFAULTS[key]
   }
   out.enabled = input.enabled !== false
+  out.showStatusChip = input.showStatusChip === true || (typeof input.showStatusChip === "string" && showChipValue(input.showStatusChip) === true)
+  out.triggerKey = normalizeTriggerKey(input.triggerKey)
   for (const key of STALE_KEYS) delete out[key]
   return out
 }
@@ -319,7 +415,7 @@ export function statusLabel(state) {
 // Click routing for the footer status chip (mouse): right-click opens the
 // settings dialog, every other click does nothing (status indicator only).
 // Chip click routing: the right button opens the settings dialog, every other
-// (left/middle) click asks for candidates, exactly like Alt+C.
+// (left/middle) click asks for candidates, exactly like the default trigger key.
 export function chipClickAction(event) {
   return event?.button === 2 ? "settings" : "request"
 }

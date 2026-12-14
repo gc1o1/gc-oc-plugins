@@ -1190,44 +1190,51 @@ export default Plugin.define({
     )
 
     // The badge: prepend inside the prompt footer status strip so it sits
-    // before the built-in status content (context size et al.).  Empty text
-    // renders nothing.  Clicking the badge runs the /sched flow; hovering
-    // highlights it (ctxbar idiom).
+    // before the built-in status content (context size et al.).  Render null
+    // when nothing is scheduled: an empty text node still takes a cell plus
+    // the footer flex gap (verified +3 columns), shifting the footer right
+    // while displaying nothing.  The badge() read in the render body is what
+    // makes Solid re-run this render (and show/hide the node) when the signal
+    // changes.  With no badge there is also no empty click target — the
+    // /sched command remains the entry point.  Clicking the badge runs the
+    // /sched flow; hovering highlights it (ctxbar idiom).
     cleanups.push(
       context.ui.slot({
         prepend: "prompt.footer.status",
         render: () =>
-          h(
-            "text",
-            {
-              style: () =>
-                badgeHover()
-                  ? {
-                      // text.action.primary.focused is an on-accent colour:
-                      // legible only with the accent chip behind it (ctxbar
-                      // pairing).  fg alone renders near-black on black.
-                      fg: context.theme?.text?.action?.primary?.focused ?? context.theme?.text?.base,
-                      bg: context.theme?.background?.action?.primary?.focused ?? context.theme?.background?.raised?.high,
-                    }
-                  : {
-                      fg: badge().includes("⚠")
-                        ? context.theme?.text?.feedback?.warning?.base ?? context.theme?.text?.muted ?? context.theme?.text?.base
-                        : context.theme?.text?.muted ?? context.theme?.text?.base,
-                      // Explicit bg always: the style record patches per key
-                      // and skips undefined — an omitted bg sticks forever
-                      // (the sticky hover chip).  background.base is the
-                      // footer's own colour, so this reads as transparent.
-                      bg: context.theme?.background?.base ?? context.theme?.background?.raised?.high,
-                    },
-              onMouseOver: () => hoverOn(),
-              onMouseMove: () => hoverOn(),
-              onMouseEnter: () => hoverOn(),
-              onMouseOut: () => hoverOff(),
-              onMouseLeave: () => hoverOff(),
-              onMouseUp: () => runSafely(openPicker)(),
-            },
-            () => badge(),
-          ),
+          badge()
+            ? h(
+              "text",
+              {
+                style: () =>
+                  badgeHover()
+                    ? {
+                        // text.action.primary.focused is an on-accent colour:
+                        // legible only with the accent chip behind it (ctxbar
+                        // pairing).  fg alone renders near-black on black.
+                        fg: context.theme?.text?.action?.primary?.focused ?? context.theme?.text?.base,
+                        bg: context.theme?.background?.action?.primary?.focused ?? context.theme?.background?.raised?.high,
+                      }
+                    : {
+                        fg: badge().includes("⚠")
+                          ? context.theme?.text?.feedback?.warning?.base ?? context.theme?.text?.muted ?? context.theme?.text?.base
+                          : context.theme?.text?.muted ?? context.theme?.text?.base,
+                        // Explicit bg always: the style record patches per key
+                        // and skips undefined — an omitted bg sticks forever
+                        // (the sticky hover chip).  background.base is the
+                        // footer's own colour, so this reads as transparent.
+                        bg: context.theme?.background?.base ?? context.theme?.background?.raised?.high,
+                      },
+                onMouseOver: () => hoverOn(),
+                onMouseMove: () => hoverOn(),
+                onMouseEnter: () => hoverOn(),
+                onMouseOut: () => hoverOff(),
+                onMouseLeave: () => hoverOff(),
+                onMouseUp: () => runSafely(openPicker)(),
+              },
+              () => badge(),
+            )
+            : null,
       }),
     )
     cleanups.push(() => {

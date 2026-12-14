@@ -1,7 +1,7 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { jsx as h } from "@opentui/solid/jsx-runtime"
 import { createSignal } from "solid-js"
-import { CompletionRpc, CANDIDATES, applyCompletionModelChoice, chipClickAction, completionEffortChoices, completionModelRowFor, completionModelRows, fieldValue, isModelRow, isPairedRelease, mixHex, modelRef, settingsRows, statusLabel } from "./shared.js"
+import { CompletionRpc, CANDIDATES, DEFAULT_TRIGGER_KEY, applyCompletionModelChoice, chipClickAction, completionEffortChoices, completionModelRowFor, completionModelRows, fieldValue, formatTriggerKey, isModelRow, isPairedRelease, isShowChipRow, isTriggerKeyRow, mixHex, modelRef, settingsRows, showChipValue, statusLabel, triggerKeyValue } from "./shared.js"
 import { readOptions, writeOption } from "./index.js"
 import { readOptionsFile, writeOptionsFile } from "./config.js"
 import { createCompleter } from "./controller.js"
@@ -42,9 +42,15 @@ export default Plugin.define({
     const [view, setView] = createSignal({ status: "idle" })
     // Index of the candidate the picker currently highlights (0-based).
     const [chosen, setChosen] = createSignal(0)
+    const [showChip, setShowChip] = createSignal(opts.showStatusChip === true)
+    const [triggerBind, setTriggerBind] = createSignal(opts.triggerKey ?? DEFAULT_TRIGGER_KEY)
+    const toast = (message) => context.ui.toast.show({ title: "Prompt completion", message, duration: 3500 })
+    const toastError = (message) =>
+      context.ui.toast.show({ title: "Prompt completion", message, variant: "error", duration: 8000 })
     const publish = (next) => {
       if (next.status === "ready") setChosen(0)
       setView(next)
+      if (next.status === "error" && !showChip()) toastError(String(next.error ?? "Completion failed"))
     }
     const client = context.client.rpc(CompletionRpc)
     let promptEditor = null
@@ -72,7 +78,6 @@ export default Plugin.define({
         return data
       },
     })
-    const toast = (message) => context.ui.toast.show({ title: "Prompt completion", message, duration: 3500 })
     // Model + effort picker behind the settings dialog's model row / `m` key:
     // load the enabled model catalog, pick a model then an effort variant,
     // preselect the configured model (and its variant only for that row), and
@@ -154,7 +159,8 @@ export default Plugin.define({
     // digits land in the input; bound keys (enter/up/down/m/escape) are consumed
     // by the dialog's keymap layer first — the sibling dialog idiom. Enter (or a
     // click) on the "Model / effort" row opens the model/effort picker; `m` does
-    // so from any row.
+    // so from any row except the Trigger key row, where j/k/m type normally
+    // (chords like alt+j/alt+k/alt+m must stay typeable there).
     let settingsOpen = false
     // Dialog generation: a host-initiated dismissal fires show()'s on-close
     // callback, which must never reset the guard of a dialog opened after it.
@@ -182,9 +188,46 @@ export default Plugin.define({
         // the edit widget's delete key, which some hosts swallow.
         safe(() => input?.setText?.(""))
       }
+      const commitChip = () => {
+        const text = safe(() => input?.plainText)
+        const trimmed = typeof text === "string" ? text.trim() : ""
+        let next
+        if (!trimmed) {
+          next = !opts.showStatusChip
+        } else {
+          const parsed = showChipValue(text)
+          if (parsed === null) {
+            toastError("Type on/off for the footer AC chip, or press Enter to toggle")
+            pick(sel())
+            return
+          }
+          next = parsed
+        }
+        Object.assign(opts, writeOption("showStatusChip", next))
+        setShowChip(opts.showStatusChip === true)
+        setRev((n) => n + 1)
+        safe(() => input?.setText?.(""))
+      }
+      const commitTrigger = () => {
+        const text = safe(() => input?.plainText)
+        const trimmed = typeof text === "string" ? text.trim() : ""
+        if (!trimmed) { pick(sel()); return }
+        const next = triggerKeyValue(text)
+        if (next === null) {
+          toastError(`Invalid trigger key "${trimmed}": use a safe chord like alt+c, ctrl+., f9 or <leader>c, or off to disable`)
+          pick(sel())
+          return
+        }
+        Object.assign(opts, writeOption("triggerKey", next))
+        setTriggerBind(opts.triggerKey ?? "")
+        setRev((n) => n + 1)
+        safe(() => input?.setText?.(""))
+      }
       const commit = () => {
         // The model row has no numeric value: never apply typed digits to it.
         if (isModelRow(field())) return
+        if (isShowChipRow(field())) { commitChip(); return }
+        if (isTriggerKeyRow(field())) { commitTrigger(); return }
         const text = safe(() => input?.plainText)
         const next = fieldValue(field(), text)
         // Blank or non-numeric input is a no-op: re-center the row instead.
@@ -235,9 +278,9 @@ export default Plugin.define({
           commands: [
             { id: "prompt-complete.settings.down", title: "Next field", bind: "down", run: () => pick(sel() + 1) },
             { id: "prompt-complete.settings.up", title: "Previous field", bind: "up", run: () => pick(sel() - 1) },
-            { id: "prompt-complete.settings.down.j", title: "Next field", bind: "j", run: () => pick(sel() + 1) },
-            { id: "prompt-complete.settings.up.k", title: "Previous field", bind: "k", run: () => pick(sel() - 1) },
-            { id: "prompt-complete.settings.model", title: "Change completion model", bind: "m", run: () => openModel() },
+            { id: "prompt-complete.settings.down.j", title: "Next field", bind: "j", enabled: () => !isTriggerKeyRow(field()), run: () => pick(sel() + 1) },
+            { id: "prompt-complete.settings.up.k", title: "Previous field", bind: "k", enabled: () => !isTriggerKeyRow(field()), run: () => pick(sel() - 1) },
+            { id: "prompt-complete.settings.model", title: "Change completion model", bind: "m", enabled: () => !isTriggerKeyRow(field()), run: () => openModel() },
             { id: "prompt-complete.settings.apply", title: "Apply value", bind: "enter", run: () => activate() },
             { id: "prompt-complete.settings.apply.return", title: "Apply value", bind: "return", run: () => activate() },
             { id: "prompt-complete.settings.close", title: "Close settings", bind: "escape", run: () => close() },
@@ -262,6 +305,7 @@ export default Plugin.define({
                 onMouseUp: () => {
                   pick(i)
                   if (isModelRow(row)) { openModel(); return }
+                  if (isShowChipRow(row)) { commitChip(); return }
                   safe(() => input?.focus?.())
                 },
                 children: [
@@ -275,6 +319,8 @@ export default Plugin.define({
                     get children() {
                       rev()
                       if (isModelRow(row)) return `${opts.model ?? ""}${opts.variant ? "@" + opts.variant : ""}`
+                      if (isShowChipRow(row)) return opts.showStatusChip ? "on" : "off"
+                      if (isTriggerKeyRow(row)) return opts.triggerKey ? formatTriggerKey(opts.triggerKey) : "(none)"
                       return `${opts[row.key]} (${row.min}-${row.max})`
                     },
                   }),
@@ -293,20 +339,29 @@ export default Plugin.define({
                       safe(() => {
                         // The model row has no numeric value: keep the box empty.
                         const f = field()
-                        const want = isModelRow(f) ? "" : String(opts[f.key])
+                        const want = isModelRow(f) || isShowChipRow(f) ? "" : isTriggerKeyRow(f) ? String(opts.triggerKey ?? "") : String(opts[f.key])
                         if (el.plainText !== want) el.setText?.(want)
                         el.gotoLineEnd?.()
                         el.focus?.()
                       })
                     })
                   },
-                  width: 14, minHeight: 1, maxHeight: 1, wrapMode: "none",
+                  get width() { rev(); return isTriggerKeyRow(field()) ? 26 : 14 },
+                  minHeight: 1, maxHeight: 1, wrapMode: "none",
                   focused: true, focusable: true,
                   onMouseDown: () => safe(() => input?.focus?.()),
                 }),
                 h("text", {
                   style: () => ({ fg: muted() }), height: 1, flexGrow: 1,
-                  children: "digits · enter apply · ↑↓ field · m model · esc close",
+                  get children() {
+                    // sel()/rev() keep this hint reactive to the selected row.
+                    sel(); rev()
+                    const f = field()
+                    if (isModelRow(f)) return "enter choose model · ↑↓ field · m model · esc close"
+                    if (isShowChipRow(f)) return "enter toggle · or type on/off · ↑↓ field · esc close"
+                    if (isTriggerKeyRow(f)) return "e.g. alt+c, ctrl+., f9 · off disables · enter apply · esc close"
+                    return "digits · enter apply · ↑↓ field · m model · esc close"
+                  },
                 }),
               ],
             }),
@@ -332,20 +387,32 @@ export default Plugin.define({
     let keysOpen = false
     // Same generation guard as the settings dialog.
     let keysEpoch = 0
-    const KEYS_HELP = [
-      ["Alt+C", "propose 5 continuation candidates"],
-      ["↑ / ↓", "pick a candidate in the list"],
-      ["1 … 5", "insert candidate N at the caret"],
-      ["Enter", "insert the picked candidate"],
-      ["Esc", "dismiss the list / cancel the request (prompt focused)"],
-      ["/autocomplete  (/ac)", "settings dialog"],
-      ["/autocomplete-keys  (/ackeys)", "this key help"],
-      ["palette: Request prompt completion", "propose candidates on demand"],
-      ["left-click the AC chip", "request candidates (same as Alt+C)"],
-      ["right-click the AC chip", "open the settings dialog"],
-      ["/ac button (buttons sidebar)", "settings dialog"],
-      ["Tab", "never bound by this plugin"],
-    ]
+    const keysHelpRows = () => {
+      const rows = [
+        [opts.triggerKey ? (formatTriggerKey(opts.triggerKey) || "(none)") : "(no key)", "propose 5 continuation candidates"],
+        ["↑ / ↓", "pick a candidate in the list"],
+        ["1 … 5", "insert candidate N at the caret"],
+        ["Enter", "insert the picked candidate"],
+        ["Esc", "dismiss the list / cancel the request (prompt focused)"],
+        ["/autocomplete  (/ac)", "settings dialog"],
+        ["/autocomplete-keys  (/ackeys)", "this key help"],
+        ["palette: Request prompt completion", "propose candidates on demand"],
+        ["/ac → Trigger key", opts.triggerKey ? `currently ${formatTriggerKey(opts.triggerKey)}` : "disabled — set one in /ac"],
+      ]
+      if (showChip() || opts.showStatusChip) {
+        rows.push(
+          ["left-click the AC chip", "request candidates (same as the trigger key)"],
+          ["right-click the AC chip", "open the settings dialog"],
+        )
+      } else {
+        rows.push(["/ac → Footer AC chip", "off by default — enable in settings"])
+      }
+      rows.push(
+        ["/ac button (buttons sidebar)", "settings dialog"],
+        ["Tab", "never bound by this plugin"],
+      )
+      return rows
+    }
     const openKeys = () => {
       const safe = (fn) => { try { return fn() } catch { return undefined } }
       const show = safe(() => context.ui.dialog?.show)
@@ -380,7 +447,7 @@ export default Plugin.define({
             }),
             h("box", {
               flexDirection: "column", paddingLeft: 2, paddingRight: 2,
-              children: KEYS_HELP.map(([key, what]) => h("box", {
+              children: keysHelpRows().map(([key, what]) => h("box", {
                 flexDirection: "row", height: 1,
                 children: [
                   h("text", {
@@ -417,7 +484,7 @@ export default Plugin.define({
       draft: "Draft skipped: command, @ token, credential-looking, or too large",
       busy: "A completion is already running — Esc cancels it",
     }
-    // One request path shared by Alt+C and the chip's left-click, so both obey
+    // One request path shared by the trigger key and the chip's left-click, so both obey
     // the same checks and refuse with the same toasts.
     const requestCompletion = () => {
       if (!completer.trigger()) toast(refusals[completer.lastReason] ?? "Focus an ordinary text prompt and try again shortly")
@@ -472,15 +539,19 @@ export default Plugin.define({
             children: `↑↓ pick · 1-5 insert · Enter insert · Esc dismiss · ${(state.ms / 1000).toFixed(1)}s`,
           })]
         }
-        // Loading and failure are conveyed by the chip alone ("AC …" / "AC ✗");
-        // nothing is painted above the prompt for those states.
+        // Loading and failure are conveyed by the chip alone when it is shown
+        // ("AC …" / "AC ✗"); nothing is painted above the prompt for those
+        // states. When the chip is hidden, errors toast via publish().
         return []
       },
     })
     // Compact status chip in the prompt footer's status strip, beside the other
     // plugin badges: "AC" idle, "AC …" while gathering candidates, "AC ✓" once
-    // the list is ready, "AC ✗" on error. Left-clicking it asks for candidates
-    // exactly like Alt+C; right-click opens the settings dialog.
+    // the list is ready, "AC ✗" on error. Hidden by default (enable it in /ac):
+    // the slot renders null while hidden (see the registration below), so no
+    // empty text node takes a cell plus the footer flex gap and shifts the
+    // footer. Left-clicking it asks for candidates exactly like the trigger
+    // key; right-click opens the settings dialog.
     const chip = () => {
       const [hovered, setHovered] = createSignal(false)
       // Some OpenTUI builds never dispatch a leave event; a one-second hold
@@ -570,7 +641,8 @@ export default Plugin.define({
           run: () => completer.dismiss(),
         },
         {
-          id: "prompt-complete.request", title: "Request prompt completion", bind: "alt+c", group: "Prompt",
+          id: "prompt-complete.request", title: "Request prompt completion", group: "Prompt",
+          ...(triggerBind() ? { bind: triggerBind() } : {}),
           run: () => requestCompletion(),
         },
         {
@@ -586,7 +658,10 @@ export default Plugin.define({
       ] }))
       return h("box", { height: 0, width: 0 })
     } }))
-    unregister.push(context.ui.slot({ prepend: "prompt.footer.status", render: chip }))
+    // Null-render while hidden: an empty text node would still take a cell
+    // plus the footer flex gap (+3 columns, verified on the scheduler badge).
+    // showChip() is read in the render body so Solid re-runs it on toggle.
+    unregister.push(context.ui.slot({ prepend: "prompt.footer.status", render: () => (showChip() ? chip() : null) }))
     unregister.push(context.ui.slot({ append: "session.composer.top", render: panel }))
     // Home has no composer.top anchor. Claim its footer only while visible.
     let homeClaim = null

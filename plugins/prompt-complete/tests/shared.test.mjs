@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { settings, modelRef, eligible, completionPrompt, cleanSuffix, cleanCandidates, CANDIDATES, statusLabel, SETTING_FIELDS, fieldValue, contextDigest, chipClickAction, isPairedRelease, mixHex } from "../shared.js"
+import { settings, modelRef, eligible, completionPrompt, cleanSuffix, cleanCandidates, CANDIDATES, statusLabel, SETTING_FIELDS, fieldValue, contextDigest, chipClickAction, isPairedRelease, mixHex, DEFAULT_TRIGGER_KEY, formatTriggerKey, isSafeTriggerKey, normalizeTriggerKey, showChipValue, triggerKeyValue } from "../shared.js"
 
 test("settings bound cost/latency controls and tolerate invalid numbers", () => {
   assert.equal(settings({ timeoutMs: NaN }).timeoutMs, 10000)
@@ -158,6 +158,73 @@ test("chip clicks request candidates except the right button, which opens settin
   assert.equal(isPairedRelease(0, { button: 2 }), false)
   assert.equal(isPairedRelease(2, { button: 2 }), true)
   assert.equal(isPairedRelease(0, {}), true)
+})
+
+test("settings defaults hide the chip and use alt+c; showStatusChip and triggerKey normalize", () => {
+  assert.equal(DEFAULT_TRIGGER_KEY, "alt+c")
+  assert.equal(settings().showStatusChip, false)
+  assert.equal(settings().triggerKey, "alt+c")
+  assert.equal(settings({ showStatusChip: true }).showStatusChip, true)
+  assert.equal(settings({ showStatusChip: "on" }).showStatusChip, true)
+  assert.equal(settings({ showStatusChip: "off" }).showStatusChip, false)
+  assert.equal(settings({ showStatusChip: "garbage" }).showStatusChip, false)
+  assert.equal(settings({ showStatusChip: 1 }).showStatusChip, false)
+  assert.equal(settings({ triggerKey: " Ctrl+. " }).triggerKey, "ctrl+.")
+  assert.equal(settings({ triggerKey: "" }).triggerKey, "")
+  assert.equal(settings({ triggerKey: "off" }).triggerKey, "")
+  assert.equal(settings({ triggerKey: "none" }).triggerKey, "")
+  assert.equal(settings({ triggerKey: "bogus" }).triggerKey, "alt+c")
+  assert.equal(settings({ triggerKey: "ctrl+c" }).triggerKey, "alt+c")
+  assert.equal(settings({ triggerKey: "alt+x, f9" }).triggerKey, "alt+x,f9")
+  assert.equal(settings({ triggerKey: "alt+x,tab" }).triggerKey, "alt+c")
+  assert.equal(settings({ triggerKey: 42 }).triggerKey, "alt+c")
+  assert.equal(settings({ triggerKey: undefined }).triggerKey, "alt+c")
+})
+
+test("isSafeTriggerKey accepts safe chords and refuses unsafe or blocked ones", () => {
+  for (const ok of ["alt+c", "Alt+C", "ctrl+.", "f9", "F24", "<leader>c", "alt+x,f9", "shift+tab"]) {
+    assert.equal(isSafeTriggerKey(ok), true, ok)
+  }
+  for (const bad of ["ctrl+c", "Ctrl+M", "ctrl+i", "ctrl+h", "ctrl+[", "c", "tab", "enter", "f25", "f0", "alt+", "alt+x,", ",alt+x", "alt+x,tab", "bogus", "", "  ", null, undefined, 42]) {
+    assert.equal(isSafeTriggerKey(bad), false, String(bad))
+  }
+})
+
+test("triggerKeyValue parses dialog text", () => {
+  assert.equal(triggerKeyValue(""), null)
+  assert.equal(triggerKeyValue("   "), null)
+  assert.equal(triggerKeyValue(null), null)
+  assert.equal(triggerKeyValue("off"), "")
+  assert.equal(triggerKeyValue(" OFF "), "")
+  assert.equal(triggerKeyValue("none"), "")
+  assert.equal(triggerKeyValue("bogus"), null)
+  assert.equal(triggerKeyValue("ctrl+c"), null)
+  assert.equal(triggerKeyValue(" Alt+X, F9 "), "alt+x,f9")
+  assert.equal(triggerKeyValue("CTRL+."), "ctrl+.")
+})
+
+test("showChipValue parses on/off dialog text", () => {
+  for (const on of ["on", "true", "yes", "y", "1", " ON ", "True"]) assert.equal(showChipValue(on), true, on)
+  for (const off of ["off", "false", "no", "n", "0", "hide"]) assert.equal(showChipValue(off), false, off)
+  for (const junk of ["", "  ", "junk", null, undefined, 1]) assert.equal(showChipValue(junk), null, String(junk))
+})
+
+test("formatTriggerKey pretty-prints normalized chords", () => {
+  assert.equal(formatTriggerKey("alt+c"), "Alt+C")
+  assert.equal(formatTriggerKey("ctrl+."), "Ctrl+.")
+  assert.equal(formatTriggerKey("f9"), "F9")
+  assert.equal(formatTriggerKey("alt+x,f9"), "Alt+X, F9")
+  assert.equal(formatTriggerKey("<leader>c"), "<leader>C")
+  assert.equal(formatTriggerKey("shift+tab"), "Shift+tab")
+  assert.equal(formatTriggerKey(""), "")
+  assert.equal(formatTriggerKey("off"), "")
+  assert.equal(formatTriggerKey(undefined), "Alt+C")
+})
+
+test("normalizeTriggerKey falls back to the default for garbage", () => {
+  assert.equal(normalizeTriggerKey(null), "alt+c")
+  assert.equal(normalizeTriggerKey(42), "alt+c")
+  assert.equal(normalizeTriggerKey(" Alt+C "), "alt+c")
 })
 
 test("mixHex blends theme hex colors toward the background", () => {

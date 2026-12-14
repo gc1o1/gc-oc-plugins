@@ -34,8 +34,9 @@ class Provider(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        # Keep every reply in flight long enough for the "thinking" chip state
-        # to be sampled deterministically by the probe.
+        # Keep every reply in flight long enough for the candidate list (and,
+        # once the chip is enabled in settings, the "thinking" chip state) to
+        # be sampled deterministically by the probe.
         time.sleep(0.7)
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         REQUESTS.append(body)
@@ -109,15 +110,15 @@ export default {id:"completion-probe",setup(ctx){
   }
   const e=ctx.renderer.currentFocusedEditor;
   const snap=editorSnapshot(ctx);
-  const texts=[]; const chip={x:null,y:null}; const stack=[ctx.renderer.root]; let n=0;
+  const texts=[]; const chip={x:null,y:null}; const chipGeoms=[]; const stack=[ctx.renderer.root]; let n=0;
   while(stack.length && n++<5000){const r=stack.pop(); if(!r)continue;
     if(r.plainText){texts.push(r.plainText);
-     if(chip.x===null && String(r.plainText).indexOf("AC")===0){try{chip.x=r.x;chip.y=r.y}catch{}}}
+     if(String(r.plainText).indexOf("AC")===0){try{chipGeoms.push({x:r.x,y:r.y,t:String(r.plainText)});if(chip.x===null){chip.x=r.x;chip.y=r.y}}catch{}}}
     try { stack.push(...r.getChildren()); } catch{}
   }
   writeFileSync(''' + json.dumps(str(state)) + ''',JSON.stringify({
    editor:e?{id:e.id,text:e.plainText,cursor:e.cursorOffset,traits:e.traits,focused:e.focused}:null,
-    eligible:!!snap,atEnd:snap?.atEnd,route:ctx.ui.router.current(),texts,chip,keys:keys.slice(-12),errs
+    eligible:!!snap,atEnd:snap?.atEnd,route:ctx.ui.router.current(),texts,chip,chipGeoms,keys:keys.slice(-12),errs
   }));
  },100); return ()=>{clearInterval(timer);ctx.renderer.keyInput.off("keypress",onKey)};
 }};
@@ -224,6 +225,11 @@ export default {id:"completion-probe",setup(ctx){
         initial = wait(lambda s: s["editor"]["text"] == prefix, "typed prefix")
         assert initial["eligible"], initial
         assert initial["atEnd"], initial
+        # The footer AC chip is off by default: no AC text anywhere yet, and
+        # no chip geometry at all (the slot renders null, so no empty text
+        # node occupies the footer status chain).
+        assert not any(t == "AC" or t.startswith("AC ") for t in initial["texts"]), initial["texts"]
+        assert initial["chip"]["x"] is None and not initial.get("chipGeoms"), initial.get("chipGeoms")
         # Automatic mode is gone: typing alone must request nothing.
         idle_paint = painted_count("1-5 insert")
         assert not painted_within("1-5 insert", idle_paint, 2.0), "typing must not request a completion"
@@ -231,8 +237,7 @@ export default {id:"completion-probe",setup(ctx){
         # Baselines are captured before Alt+C paints the list.
         footer_paint = painted_count("1-5 insert")
         rows_paint = painted_count("and add unit tests")
-        os.write(master, b"\x1bc")  # Alt+C: propose candidates
-        wait(lambda s: any("AC …" in t for t in s["texts"]), "home thinking chip")
+        os.write(master, b"\x1bc")  # Alt+C (default trigger key): propose candidates
         ready = wait(lambda s: any("↑↓ pick" in t for t in s["texts"]), "candidate list")
         wait_painted("1-5 insert", footer_paint, "candidate list footer paints")
         wait_painted("and add unit tests", rows_paint, "candidate rows paint")
@@ -261,15 +266,16 @@ export default {id:"completion-probe",setup(ctx){
         wait(lambda s: s["route"]["type"] == "session" and s["editor"] is not None, "session composer")
         os.write(master, b"\x01\x0b")
         wait(lambda s: s["editor"]["text"] == "", "clear session draft")
-        wait(lambda s: any("AC" in t for t in s["texts"]), "session status chip")
+        # The chip is still hidden by default (settings have not enabled it yet).
+        hidden_session = wait(lambda s: s["editor"]["text"] == "", "clear session draft")
+        assert not any(t == "AC" or t.startswith("AC ") for t in hidden_session["texts"])
+        assert hidden_session["chip"]["x"] is None and not hidden_session.get("chipGeoms"), hidden_session.get("chipGeoms")
         session_prefix = "Please explain this implementation"
         session_paint = painted_count("1-5 insert")
         os.write(master, session_prefix.encode())
         wait(lambda s: s["editor"]["text"] == session_prefix, "session input")
-        os.write(master, b"\x1bc")  # Alt+C
-        wait(lambda s: any("AC …" in t for t in s["texts"]), "session thinking chip")
+        os.write(master, b"\x1bc")  # Alt+C (default trigger key)
         session_ready = wait(lambda s: any("↑↓ pick" in t for t in s["texts"]), "session candidate list")
-        assert any("AC ✓" in t for t in session_ready["texts"]), session_ready["texts"]
         wait_painted("1-5 insert", session_paint, "session candidate footer paints")
         os.write(master, b"3")  # Digit 3 inserts candidate 3 at the caret
         wait(lambda s: s["editor"]["text"] == session_prefix + " to be safe", "digit insertion")
@@ -290,11 +296,15 @@ export default {id:"completion-probe",setup(ctx){
         dialog_paint = painted_count("esc close")
         rows_paint = painted_count("Context")
         value_paint = painted_count("New value")
-        popup_paint = painted_count("/autocomplete")
+        # Baseline BEFORE typing /ac: the popup paints the alias "/ac" plus the
+        # command title, never the full "/autocomplete"; the typed editor echo
+        # cannot paint that long title, and Enter is only sent after this wait,
+        # so the dialog header (which shares the title) cannot false-positive.
+        popup_paint = painted_count("Prompt completion settings")
         os.write(master, b"\x01\x0b")  # Clear: a slash command must start the draft
         wait(lambda s: s["editor"]["text"] == "", "clear for settings slash command")
         os.write(master, b"/ac")  # The button's own slash name (alias)
-        wait_painted("/autocomplete", popup_paint, "slash menu lists the command")
+        wait_painted("Prompt completion settings", popup_paint, "slash menu lists the command")
         # Enter is the popup's accept key on this host.  Only Enter is tried:
         # a newline or tab sent while the dialog is already open would commit
         # the stale value or steal focus from the value input, so anything
@@ -338,29 +348,81 @@ export default {id:"completion-probe",setup(ctx){
                 return False
 
         wait(persisted, "settings persist to the user config")
+        # Enable the footer AC chip (off by default) from the dialog, still
+        # inside it: walk down probing the marker, Enter toggles it on, and
+        # the chip appears immediately.
+        chip_selected = False
+        for _ in range(3):
+            os.write(master, b"\x1b[B")  # Down to the next field
+            if tree_within("› Footer AC chip", 1.5):
+                chip_selected = True
+                break
+        assert chip_selected, "could not select the footer AC chip row"
+        os.write(master, b"\r")  # Enter toggles the chip on
+        wait(lambda s: any(t == "AC" or t.startswith("AC ") for t in s["texts"]), "AC chip appears after enabling")
+        # Change the trigger key to alt+m: walk down probing the marker, type
+        # the new chord into the focused value input, Enter applies it live.
+        # alt+m (not alt+x) proves the settings-layer m guard: the final m must
+        # type into the box instead of opening the model picker.
+        trigger_selected = False
+        for _ in range(2):
+            os.write(master, b"\x1b[B")  # Down to the next field
+            if tree_within("› Trigger key", 1.5):
+                trigger_selected = True
+                break
+        assert trigger_selected, "could not select the trigger key row"
+        os.write(master, b"alt+m")
+        wait(lambda s: s["editor"] is not None and s["editor"]["text"] == "alt+m", "typed trigger reaches the value input")
+        os.write(master, b"\r")  # Enter applies the trigger key
+
+        def persisted_trigger(_state=None):
+            try:
+                return json.loads(options_file.read_text()).get("triggerKey") == "alt+m"
+            except (OSError, json.JSONDecodeError):
+                return False
+
+        wait(persisted_trigger, "trigger key persists to the user config")
         os.write(master, b"\x1b")  # Escape closes the dialog
-        wait(lambda s: not any("esc close" in t for t in s["texts"]) and any("AC" in t for t in s["texts"]), "chip intact after dialog closes")
+        wait(lambda s: not any("esc close" in t for t in s["texts"]) and any(t == "AC" or t.startswith("AC ") for t in s["texts"]), "chip intact after dialog closes")
+        # The new trigger key works live, with no restart and no Alt+C restore
+        # needed (later phases use mouse/slash, not trigger-key bytes).
+        os.write(master, b"\x01\x0b")
+        wait(lambda s: s["editor"]["text"] == "", "clear draft for new trigger key")
+        os.write(master, b"Please improve this function")
+        wait(lambda s: s["editor"]["text"] == "Please improve this function", "draft for new trigger key")
+        os.write(master, b"\x1bm")  # Alt+M: the newly bound trigger key
+        wait(lambda s: any("↑↓ pick" in t for t in s["texts"]), "candidate list via new trigger key")
+        os.write(master, b"\x1b")
+        wait(lambda s: not any("↑↓ pick" in t for t in s["texts"]), "Escape dismisses new-trigger list")
         # Key help dialog: run it the way a user does — the /ackeys slash
         # command. "this key help" is dialog-only text (the slash popup lists
         # the command's TITLE "Prompt completion keys", so that string can
         # never be used as a dialog marker).
         help_paint = painted_count("this key help")
         keyrow_paint = painted_count("picked candidate")
-        popup2_paint = painted_count("/ackeys")
+        # Same popup lesson as /ac: the popup paints the alias plus the title,
+        # so baseline/wait on the title captured BEFORE typing /ackeys.
+        popup2_paint = painted_count("Prompt completion keys")
+        trigger_row_paint = painted_count("currently Alt+M")
+        chip_row_paint = painted_count("left-click the AC chip")
         os.write(master, b"\x01\x0b")  # Clear: a slash command must start the draft
         wait(lambda s: s["editor"]["text"] == "", "clear for key help slash command")
         os.write(master, b"/ackeys")
-        wait_painted("/ackeys", popup2_paint, "slash menu lists the key help command")
+        wait_painted("Prompt completion keys", popup2_paint, "slash menu lists the key help command")
         os.write(master, b"\r")  # Popup accept; fallback dispatch below
         if not tree_within("this key help"):
             os.write(master, b"\x1b")  # Dismiss the popup
             (ROOT / "run-keys").touch()
         wait_painted("this key help", help_paint, "key help dialog paints")
         wait_painted("picked candidate", keyrow_paint, "key help rows paint")
+        # Dynamic rows: the formatted current trigger (Alt+M, set above) and
+        # the chip left-click row (chip enabled earlier in this run).
+        wait_painted("currently Alt+M", trigger_row_paint, "key help shows the current trigger key")
+        wait_painted("left-click the AC chip", chip_row_paint, "key help shows the chip left-click row")
         os.write(master, b"\x1b")  # Escape closes the help
         wait(lambda s: not any("this key help" in t for t in s["texts"]), "key help closes")
-        # Mouse phase: the chip is a status indicator plus a button — the left
-        # button asks for candidates exactly like Alt+C, the right button opens
+        # Mouse phase (chip now enabled): the chip is a status indicator plus a button — the left
+        # button asks for candidates exactly like the trigger key, the right button opens
         # the settings dialog.  SGR reports emulate what a terminal sends on a
         # click: their coordinates are 1-based while the element's own x/y are
         # absolute, so its first cell is (x+1, y+1).  The label is short ("AC"),

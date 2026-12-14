@@ -6,7 +6,7 @@ export function sameSnapshot(a, b) {
 
 // No terminal or model dependencies: deterministic tests exercise the same
 // race/acceptance logic that the real TUI uses. Completions are requested on
-// demand only (Alt+C); one request returns several candidate suffixes and
+// demand only (trigger key, default Alt+C); one request returns several candidate suffixes and
 // accept(index) inserts exactly one of them.
 export function createCompleter({ snapshot, request, publish = () => {}, options = {}, now = Date.now }) {
   const opts = settings(options)

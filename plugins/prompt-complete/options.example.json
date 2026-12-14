@@ -3,5 +3,7 @@
   "timeoutMs": 10000,
   "maxChars": 4000,
   "maxSuffix": 240,
-  "contextChars": 2000
+  "contextChars": 2000,
+  "showStatusChip": false,
+  "triggerKey": "alt+c"
 }
