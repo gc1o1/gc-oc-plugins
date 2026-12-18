@@ -1,11 +1,13 @@
 # timelimit
 
 A per-session task time limit for the OpenCode V2 TUI: one clock that runs
-"from your prompt until the agent is done and goes back to idle", and one
-limit. A task still running at its deadline gets a polite wrap-up note steered
-into it — plus an "about N minutes left" warning when a quarter of the budget
-remains — so long agent runs wrap up on schedule instead of running unbounded.
-The turn is never aborted.
+"from your prompt until the agent is done and all its owned work is idle", and
+one limit. The clock stays active while the session waits on its running shell
+commands or subagents (owned background jobs) and ends only when the session
+and all that work are idle. A task still running at its deadline gets a polite
+wrap-up note steered into it — plus an "about N minutes left" warning when a
+quarter of the budget remains — so long agent runs wrap up on schedule instead
+of running unbounded. The turn is never aborted.
 
 ## Overview
 
@@ -16,11 +18,15 @@ The turn is never aborted.
   fractional minutes), `<n>h` (hours), and combinations like `1h30m` / `2h15s`
   (case-insensitive). The cap is 1440 minutes (24h); 0, empty, and over-cap
   values are invalid.
-- Task detection: a 1 s status scan watches each session. An idle→busy
-  transition starts the task clock and arms the limit (parking an immediate
-  "about N minutes left" note as visible proof it is armed); busy→idle drops
-  the timer. A wake caused by one of the plugin's own "timekeeper" notes is
-  not a new task — counting continues from the last real prompt.
+- Task detection: a 1 s status scan watches each session. A task is active
+  while the session's own execution is working, it owns a running background
+  job (shell, subagent, or codemode), or a session in its family tree is
+  still working. An idle→active transition starts the task clock and arms the limit
+  (parking an immediate "about N minutes left" note as visible proof it is
+  armed); active→idle — only when the session and all owned jobs/subagents are
+  idle — drops the timer. Idle gaps while waiting on owned work keep the same
+  clock and timer. A wake caused by one of the plugin's own "timekeeper" notes
+  is not a new task — counting continues from the last real prompt.
 - At ¼ of the budget remaining, the agent gets a warning note ("about N
   minutes left"). At the deadline, if the task is still running, a wrap-up
   note is parked and a toast plus a desktop notification (when the window is

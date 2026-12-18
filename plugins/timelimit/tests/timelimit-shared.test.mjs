@@ -10,12 +10,16 @@ import {
   TIMELIMIT_PRESETS_MIN,
   fmtTimeLimit,
   formatElapsed,
+  hasRunningJob,
+  isRunningJob,
+  isTaskActive,
   liftedNoteText,
   parseTimeLimitArg,
   parseTimelimitCommand,
   taskTimeStatusText,
   usageText,
   warningNoteText,
+  workingOf,
   wrapUpNoteText,
 } from "../shared.js"
 
@@ -113,4 +117,45 @@ test("taskTimeStatusText: elapsed/limit with a timer, plain elapsed while runnin
 test("TIMELIMIT presets: positive minutes", () => {
   assert.ok(TIMELIMIT_PRESETS_MIN.every((m) => m > 0))
   assert.equal(TIMELIMIT_PRESETS_MIN.length, 8)
+})
+
+test("task activity: own working session status shapes are active", () => {
+  assert.equal(workingOf("running"), true)
+  assert.equal(workingOf("busy"), true)
+  assert.equal(workingOf("IDLE"), false)
+  assert.equal(workingOf({ type: "retry" }), true)
+  assert.equal(workingOf({ status: "working" }), true)
+  assert.equal(isTaskActive({ working: true }), true)
+  assert.equal(isTaskActive({ working: false }), false)
+  assert.equal(isTaskActive({}), false)
+})
+
+test("task activity: idle own execution with a running job stays active", () => {
+  assert.equal(isRunningJob("running"), true)
+  assert.equal(isRunningJob({ status: "running", kind: "shell" }), true)
+  assert.equal(isRunningJob({ status: "completed", kind: "subagent" }), false)
+  assert.equal(isRunningJob({ status: "error" }), false)
+  assert.equal(hasRunningJob([{ status: "completed" }, { status: "running" }]), true)
+  assert.equal(hasRunningJob([{ status: "cancelled" }]), false)
+  assert.equal(isTaskActive({ working: false, jobs: [{ status: "running", kind: "shell" }] }), true)
+})
+
+test("task activity: idle own execution with a working child stays active", () => {
+  assert.equal(isTaskActive({ working: false, children: ["idle", "running"] }), true)
+  assert.equal(isTaskActive({ working: false, children: ["idle", { type: "busy" }] }), true)
+})
+
+test("task activity: inactive only when own status, jobs, and children are all idle", () => {
+  assert.equal(
+    isTaskActive({
+      working: false,
+      jobs: [
+        { status: "completed", kind: "shell" },
+        { status: "error", kind: "subagent" },
+        { status: "cancelled", kind: "codemode" },
+      ],
+      children: ["idle", { type: "idle" }],
+    }),
+    false,
+  )
 })

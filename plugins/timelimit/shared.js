@@ -4,7 +4,7 @@
 // tests/timelimit-shared.test.mjs (siblings' convention).  Radically
 // simplified from the companion TUI's /timelimit
 // (the companion TUI's UI module): ONE task time — "from my prompt
-// until the agent is done and goes back to idle" — and ONE limit.
+// until the agent is done and all its owned work is idle" — and ONE limit.
 
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -126,6 +126,55 @@ export function warningNoteText(leftMs) {
 
 export function liftedNoteText() {
   return "timekeeper: The time limit for this task has been lifted — carry on as usual."
+}
+
+// ── task activity ─────────────────────────────────────────────────────────
+// Session status values that mean "a task is running" (pinned-sessions
+// isBusy idiom).  A task also stays active while owned background jobs or
+// sessions in its family tree (subagents) keep working after the session
+// reports idle.
+const WORKING_TYPES = new Set(["busy", "retry", "retrying", "running", "working"])
+
+/** Normalize a status value to a lowercase string: a plain string or a
+ *  {status}/{type} object (data.session.status() returns a plain STRING in
+ *  current builds — reading .type on it is always undefined, the frozen "0s"
+ *  root cause).  Unknown shapes become "". */
+function statusOf(value) {
+  if (typeof value === "string") return value.toLowerCase()
+  const st = value?.status ?? value?.type
+  return typeof st === "string" ? st.toLowerCase() : ""
+}
+
+/** True when a session status (plain string or {type}/{status} object,
+ *  case-insensitive) is in WORKING_TYPES. */
+export function workingOf(st) {
+  return WORKING_TYPES.has(statusOf(st))
+}
+
+/** A background job is active only while its status (plain string or
+ *  {status}/{type} object, case-insensitive) is "running";
+ *  completed/error/cancelled jobs must not hold the clock. */
+export function isRunningJob(job) {
+  return statusOf(job) === "running"
+}
+
+function listOf(value) {
+  if (!value) return []
+  if (Array.isArray(value)) return value
+  return typeof value === "object" ? Object.values(value) : []
+}
+
+export function hasRunningJob(jobs) {
+  return listOf(jobs).some(isRunningJob)
+}
+
+/** True while any part of the task is still active: the session's own
+ *  execution (working flag, from workingOf), an owned running background job,
+ *  or a session in its family tree still working. */
+export function isTaskActive({ working = false, jobs, children } = {}) {
+  if (working === true) return true
+  if (hasRunningJob(jobs)) return true
+  return listOf(children).some(workingOf)
 }
 
 // ── status label ──────────────────────────────────────────────────────────

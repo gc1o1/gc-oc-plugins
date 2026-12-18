@@ -1,5 +1,5 @@
 // tui.js — /timelimit for the native TUI: ONE per-session task time limit —
-// "from my prompt until the agent is done and goes back to idle" — ported
+// "from my prompt until the agent is done and all its owned work is idle" — ported
 // (radically simplified) from the companion TUI's /timelimit
 // (the companion TUI's UI module).
 //
@@ -28,6 +28,7 @@ import { createSignal } from "solid-js"
 import {
   TIMELIMIT_PRESETS_MIN,
   fmtTimeLimit,
+  isTaskActive,
   liftedNoteText,
   parseTimeLimitArg,
   parseTimelimitCommand,
@@ -35,6 +36,7 @@ import {
   taskTimeStatusText,
   usageText,
   warningNoteText,
+  workingOf,
   wrapUpNoteText,
 } from "./shared.js"
 
@@ -74,6 +76,26 @@ function safe(fn) {
   }
 }
 
+const PROBE_SYNC_TIMEOUT_MS = 2000
+
+// Bound a probe sync so a hung server cannot wedge the scanner.  Clears the
+// timer when the promise settles first; non-promise values pass straight
+// through.
+async function raceTimeout(value, ms, marker) {
+  if (!value || typeof value.then !== "function") return value
+  let timer = null
+  try {
+    return await Promise.race([
+      value,
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(marker), ms)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 // Message → plain text for the cross-instance dupe check.  User notes carry
 // text parts; synthetic notes carry a bare text field (Session.Message.Synthetic).
 function noteTextOf(m) {
@@ -92,18 +114,6 @@ const TIMEKEEPER_NOTE_PREFIX = /^timekeeper(?: \([^()]*\))?: /
 
 function isTimekeeperNoteText(text) {
   return typeof text === "string" && TIMEKEEPER_NOTE_PREFIX.test(text)
-}
-
-// Session status values that mean "a task is running" (pinned-sessions
-// isBusy idiom).
-const WORKING_TYPES = new Set(["busy", "retry", "retrying", "running", "working"])
-
-// data.session.status() returns a plain STRING ("idle"/"running"/…) in
-// current builds — reading .type on it is always undefined (the frozen "0s"
-// root cause).  Tolerate the older {type} object shape too.
-function workingOf(st) {
-  const v = typeof st === "string" ? st : (st?.type ?? "")
-  return WORKING_TYPES.has(v)
 }
 
 export default Plugin.define({
@@ -125,7 +135,7 @@ export default Plugin.define({
     const timers = new Map() // sessionID → {minutes, dueAt, startAt, handle, quarter, quarterFired, fired}
     const taskStartAt = new Map() // sessionID → ms (elapsed clock + retro-billing base)
     const userPromptAt = new Map() // sessionID → ms of the last REAL user prompt
-    const statusSeen = new Map() // sessionID → last observed working boolean
+    const statusSeen = new Map() // sessionID → last observed active boolean
 
     function loadBudgets() {
       try {
@@ -281,33 +291,66 @@ export default Plugin.define({
       })
     }
 
-    function isWorking(id) {
-      const st = safe(() => context.data.session.status(id))
-      return workingOf(st)
+    // Owned activity for a session: its background jobs plus its family
+    // sessions' statuses (self filtered out).
+    function ownedActivityOf(id) {
+      const family = safe(() => context.data.session.family(id)) ?? []
+      const children = (Array.isArray(family) ? family : [])
+        .filter((child) => child && child !== id)
+        .map((child) => safe(() => context.data.session.status(child)))
+      return { jobs: safe(() => context.data.job.list(id)), children }
     }
 
-    // Fresh working probe (the companion TUI's /session/status check): sync the
-    // cached session from the server, then read the status the TUI renders.
+    function isActive(id) {
+      const working = workingOf(safe(() => context.data.session.status(id)))
+      if (working) return true
+      return isTaskActive({ working, ...ownedActivityOf(id) })
+    }
+
+    // Fresh task-activity probe (the companion TUI's /session/status check):
+    // sync the cached session from the server, then read the status the TUI
+    // renders.  Only when the session's own execution is idle do we also
+    // refresh its running jobs and inspect family sessions — that is how
+    // the clock survives an idle gap while owned shell/subagent work runs.
     // Breadcrumbs log the raw shapes until they stabilize: working-detection
     // was silently returning false forever (the frozen "0s" hunt), and safe()
     // swallows the shape mismatch invisibly.
     let probeDbgCount = 0
     let probeLastShape = ""
-    async function probeWorking(id) {
+    async function probeActive(id) {
       if (probeDbgCount < 5) dbg("probe.begin", { id })
       let syncRet = null
       try {
-        // A hung sync must not wedge the scanner (and everything awaiting
-        // this probe) forever — cap it at 2s and read the cache anyway.
-        syncRet = await Promise.race([
-          context.data.session.sync(id),
-          new Promise((r) => setTimeout(() => r("(sync-timeout)"), 2000)),
-        ])
+        // Cap each sync so a hung server cannot wedge the scanner, then read
+        // the cache anyway.
+        syncRet = await raceTimeout(context.data.session.sync(id), PROBE_SYNC_TIMEOUT_MS, "(sync-timeout)")
       } catch (e) {
         dbg("probe.sync.err", { id, error: String(e?.message ?? e) })
       }
       const st = safe(() => context.data.session.status(id))
-      let shape = `${typeof st}/then=${typeof st?.then}`
+      const working = workingOf(st)
+      let jobs
+      let childStatuses = []
+      let jobSyncRet = null
+      if (!working) {
+        // V2 may report the session's own execution idle while owned jobs
+        // (shell/subagent/codemode) still run.  Refresh those only on this
+        // idle path: a session obviously working needs no extra round trip.
+        // Failures/timeouts fall back to the cached list rather than throw.
+        try {
+          jobSyncRet = await raceTimeout(context.data.job.sync(id), PROBE_SYNC_TIMEOUT_MS, "(job-sync-timeout)")
+        } catch (e) {
+          dbg("probe.job-sync.err", { id, error: String(e?.message ?? e) })
+        }
+        const owned = ownedActivityOf(id)
+        jobs = owned.jobs
+        childStatuses = owned.children
+      }
+      // Re-read own status after the awaited job sync: an idle→working
+      // transition during the await must not look inactive and end the task.
+      const workingNow = working || workingOf(safe(() => context.data.session.status(id)))
+      const active = isTaskActive({ working: workingNow, jobs, children: childStatuses })
+      let shape = `${typeof st}/then=${typeof st?.then}:active=${active}`
       try {
         shape += ":" + JSON.stringify(st)
       } catch {}
@@ -318,9 +361,20 @@ export default Plugin.define({
         try {
           syncShape += ":" + JSON.stringify(syncRet)?.slice(0, 200)
         } catch {}
-        dbg("probe", { id, st: shape, sync: syncShape })
+        let jobSyncShape = typeof jobSyncRet
+        try {
+          jobSyncShape += ":" + JSON.stringify(jobSyncRet)?.slice(0, 200)
+        } catch {}
+        dbg("probe", {
+          id,
+          st: shape,
+          sync: syncShape,
+          jobs: Array.isArray(jobs) ? jobs.length : jobs ? Object.keys(jobs).length : 0,
+          children: childStatuses.length,
+          jobSync: jobSyncShape,
+        })
       }
-      return workingOf(st)
+      return active
     }
 
     function toast(message, variant = "error", duration = 3500) {
@@ -336,7 +390,7 @@ export default Plugin.define({
     /** Park a timekeeper note into a session.  delivery:"steer" is the inbox
      *  semantic that matches the companion TUI's noReply note: a still-running task
      *  reads it at its next step boundary and no turn is started of its own
-     *  (we only park while the session is observed working).  "shown"
+     *  (we only park while the task is observed active).  "shown"
      *  delivery parks a user message (visible in the transcript); "hidden"
      *  parks a synthetic message — same inbox semantics, no user row.  The
      *  dedupe checks the SESSION's actual recent messages, not just local
@@ -445,7 +499,7 @@ export default Plugin.define({
           const cur = timers.get(id)
           if (cur !== record || cur.fired || cur.quarterFired) return
           cur.quarterFired = true
-          if (!(await probeWorking(id))) return
+          if (!(await probeActive(id))) return
           if (timers.get(id) !== record || record.fired) return
           if (staleTimerFor(id, record)) return
           parkNote(id, warningNoteText(Math.max(0, record.dueAt - Date.now())))
@@ -465,13 +519,13 @@ export default Plugin.define({
     }
 
     /** The timer fired for a session: park the wrap-up note only when the
-     *  session is still working — drop silently when the task already ended.
+     *  task is still active — drop silently when the task already ended.
      *  The turn is never aborted; the label keeps ticking in its overdue
      *  form until the task ends or /timelimit off. */
     async function fireTimeLimit(id, record) {
       const minutes = budgets.get(id) ?? 0
       if (!(minutes > 0)) return
-      if (!(await probeWorking(id))) return
+      if (!(await probeActive(id))) return
       if (record && staleTimerFor(id, record)) {
         dbg("fire.stale", { id, record: record.minutes, current: minutes })
         return
@@ -495,12 +549,12 @@ export default Plugin.define({
       if (!(minutes > 0)) {
         cancelTimer(id)
         setBudget(id, 0)
-        if (await probeWorking(id)) parkNote(id, liftedNoteText())
+        if (await probeActive(id)) parkNote(id, liftedNoteText())
         return
       }
       setBudget(id, minutes)
       cancelTimer(id) // a stale timer from an older budget must not survive a re-arm
-      if (await probeWorking(id)) {
+      if (await probeActive(id)) {
         // The start is unknown only when the TUI attached to an
         // already-running turn (then "now" stands in — generous); later
         // tasks arm at their start (armForTaskStart).
@@ -616,8 +670,9 @@ export default Plugin.define({
     }
     let scanTick = 0
 
-    /** Idle→busy is a new task: stamp its start, arm the task limit.
-     *  Busy→idle ends the task: drop its timer. */
+    /** Idle→active is a new task: stamp its start, arm the task limit.
+     *  Active→idle (own execution, owned jobs, and family sessions all quiet)
+     *  ends the task: drop its timer. */
     async function scanStatus() {
       scanTick += 1
       syncFromStore()
@@ -631,10 +686,10 @@ export default Plugin.define({
         // no armed timer, and no timekeeper notes at all).  Perf: sync is a
         // server round trip, so the viewed session goes every tick and
         // background budgets every 5th.
-        const working = id === cur || scanTick % 5 === 0 ? await probeWorking(id) : isWorking(id)
+        const active = id === cur || scanTick % 5 === 0 ? await probeActive(id) : isActive(id)
         const prev = statusSeen.get(id)
-        statusSeen.set(id, working)
-        if (working && prev !== true) {
+        statusSeen.set(id, active)
+        if (active && prev !== true) {
           if (await noteWakeFor(id)) {
             // A timekeeper note waking the session is NOT a new task: keep
             // counting from the most recent REAL user prompt, arm nothing,
@@ -649,7 +704,7 @@ export default Plugin.define({
             userPromptAt.set(id, t0)
             armForTaskStart(id)
           }
-        } else if (!working && prev === true) {
+        } else if (!active && prev === true) {
           dbg("scan.busy→idle", { id })
           cancelTimer(id)
           taskStartAt.delete(id)
